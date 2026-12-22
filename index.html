@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>GeminIsland — 17-Story Tower</title>
+    <meta
+      name="description"
+      content="Explore a 17-story interactive 3D building floor by floor with cutaway views, glass elevator, stairwell, and first-person walk mode."
+    />
+    <meta name="theme-color" content="#ffffff" />
+
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GeminIsland" />
+    <meta property="og:title" content="GeminIsland — 17-Story Tower" />
+    <meta
+      property="og:description"
+      content="Explore a 17-story interactive 3D building floor by floor with cutaway views, glass elevator, stairwell, and first-person walk mode."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="GeminIsland — 17-Story Tower" />
+    <meta
+      name="twitter:description"
+      content="Explore a 17-story interactive 3D building floor by floor with cutaway views, glass elevator, stairwell, and first-person walk mode."
+    />
+
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <canvas id="world-canvas" aria-label="Interactive 17-story 3D building"></canvas>
+
+    <!-- Minimal Top-Left Brand & Active Floor Readout (unboxed typography) -->
+    <div id="tower-heading" class="tower-heading">
+      <div class="tower-title">Central Park Tower</div>
+      <div id="floor-readout" class="tower-subtitle">All 17 Floors · Exterior View</div>
+    </div>
+
+    <!-- Compact Top-Right Camera & Avatar Controls -->
+    <div id="cam-controls" class="cam-controls" role="toolbar" aria-label="Camera controls">
+      <div class="cam-mode-group" role="group" aria-label="Camera mode">
+        <button
+          type="button"
+          id="cam-orbit-btn"
+          class="cam-mode-btn is-active"
+          aria-pressed="true"
+          title="Orbit and inspect floors"
+        >
+          <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span>Orbit</span>
+        </button>
+        <button
+          type="button"
+          id="cam-walk-btn"
+          class="cam-mode-btn"
+          aria-pressed="false"
+          title="Walk inside the current floor"
+        >
+          <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="4.5" r="2" />
+            <path d="M8.5 20.5L10.8 14l3.2 2.8.6 3.7" />
+            <path d="M10.8 14l1-5.2" />
+            <path d="M7.5 12.4l3.8-3.4 3.4 1 2.3 2.2" />
+          </svg>
+          <span>Walk</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        id="recenter-btn"
+        class="cam-recenter-btn"
+        aria-label="Reset camera"
+        title="Reset view to full tower"
+      >
+        <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        <span>Reset</span>
+      </button>
+
+      <button
+        type="button"
+        id="avatar-btn"
+        class="cam-recenter-btn cam-avatar-btn"
+        aria-label="Customize character"
+        title="Customize character"
+      >
+        <svg class="cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="7.5" y="3.5" width="9" height="8" rx="2" />
+          <path d="M5.5 20.5v-2.2a3.8 3.8 0 0 1 3.8-3.8h5.4a3.8 3.8 0 0 1 3.8 3.8v2.2" />
+        </svg>
+        <span class="avatar-swatch-dot" id="avatar-swatch-dot" aria-hidden="true"></span>
+        <span>Character</span>
+      </button>
+
+      <div id="online-pill" class="online-count-badge" title="Visitors online" hidden>
+        <span id="online-count">1</span>
+        <span class="online-label">online</span>
+      </div>
+    </div>
+
+    <!-- Hover Floor Preview Tooltip -->
+    <div id="hover-card" class="hover-card" hidden>
+      <div id="hover-name" class="hover-name"></div>
+      <div id="hover-status" class="hover-status"></div>
+    </div>
+
+    <!-- Transient Toast Notification -->
+    <div id="weave-toast" class="weave-toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Subtle Walk Mode Exit Hint (Desktop) -->
+    <button type="button" id="walk-esc-hint" class="walk-esc-hint" aria-label="Press Escape to exit walk mode" hidden>
+      <kbd class="walk-esc-key">Esc</kbd><span>to exit walk</span>
+    </button>
+
+    <!-- Contextual Interaction Prompt (Elevator / Stairs / Props) -->
+    <button type="button" id="interact-prompt" class="interact-prompt" hidden>
+      <kbd id="interact-key" class="interact-key">E</kbd><span id="interact-label">Interact</span>
+    </button>
+
+    <!-- Mobile First-Person Walk Joystick -->
+    <div id="walk-joystick" class="walk-joystick" aria-label="Walk movement joystick" hidden>
+      <svg class="walk-joystick-svg" viewBox="-64 -64 128 128" fill="none" aria-hidden="true">
+        <circle cx="0" cy="0" r="55" stroke="#161b18" stroke-opacity="0.1" stroke-width="1.2" />
+        <polyline id="walk-joy-up" class="walk-joy-chevron" points="-7,-41 0,-49 7,-41" />
+        <polyline id="walk-joy-down" class="walk-joy-chevron" points="-7,41 0,49 7,41" />
+        <polyline id="walk-joy-left" class="walk-joy-chevron" points="-41,-7 -49,0 -41,7" />
+        <polyline id="walk-joy-right" class="walk-joy-chevron" points="41,-7 49,0 41,7" />
+        <g id="walk-joystick-knob" transform="translate(0 0)">
+          <circle cx="0" cy="3" r="22" fill="#0f1c12" fill-opacity="0.2" />
+          <circle cx="0" cy="0" r="21.5" fill="#ffffff" stroke="#161b18" stroke-opacity="0.18" stroke-width="1.5" />
+          <circle cx="0" cy="0" r="7.5" fill="#161b18" fill-opacity="0.07" stroke="#161b18" stroke-opacity="0.22" stroke-width="1.4" />
+        </g>
+      </svg>
+    </div>
+
+    <!-- Unified Collapsible Bottom Dock (Floor Selector + Explode + Lighting) -->
+    <div id="tower-dock-wrap" class="tower-dock-wrap">
+      <button
+        type="button"
+        id="dock-toggle-btn"
+        class="dock-toggle-tab"
+        aria-expanded="true"
+        aria-controls="tower-dock"
+      >
+        <span id="dock-toggle-label">Hide Floors</span>
+      </button>
+
+      <section id="tower-dock" class="tower-dock" aria-label="Floor selector and building controls">
+        <div class="floor-row" role="tablist" aria-label="Select building floor">
+          <button type="button" class="floor-btn is-active" data-floor="0" role="tab" aria-selected="true">
+            All
+          </button>
+          <div id="floor-buttons-list" class="floor-buttons-list"></div>
+        </div>
+
+        <div class="dock-meta-row">
+          <div class="dock-floor-info">
+            <span id="dock-floor-title" class="dock-floor-title">17-Story Tower</span>
+            <span class="dock-sep" aria-hidden="true">·</span>
+            <span id="dock-floor-desc" class="dock-floor-desc">Click any floor to inspect inside</span>
+          </div>
+
+          <div class="dock-tools">
+            <label class="explode-control" for="explode-slider">
+              <span class="tool-label">Spread</span>
+              <input id="explode-slider" type="range" min="0" max="100" value="0" />
+            </label>
+
+            <div class="mood-group" role="group" aria-label="View style">
+              <button type="button" class="mood-btn is-active" data-mood="day">Day</button>
+              <button type="button" class="mood-btn" data-mood="golden">Golden</button>
+              <button type="button" class="mood-btn" data-mood="dusk">Dusk</button>
+              <button type="button" class="mood-btn" data-mood="virtual">Virtual</button>
+            </div>
+
+            <button type="button" id="visit-floor-btn" class="visit-floor-btn" hidden>
+              Walk Inside
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <dialog id="avatar-dialog" class="avatar-dialog" closedby="any" aria-label="Character customizer"></dialog>
+
+    <script type="module" src="/client/app.js"></script>
+  </body>
+</html>

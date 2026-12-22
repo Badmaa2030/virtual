@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tech World: all four floors</title>
+<style>
+html,body{margin:0;height:100%;background:#0c0807;overflow:hidden;font-family:sans-serif;cursor:none}
+#grid{position:fixed;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:3px;background:#8a6a30}
+.q{position:relative;overflow:hidden;background:#0c0807}
+.q canvas{position:absolute;inset:0;width:100%;height:100%}
+.hd{position:absolute;left:12px;top:10px;display:flex;align-items:center;gap:10px;background:rgba(20,14,10,.86);border:1px solid #5a4326;border-left:4px solid #d9a640;padding:6px 12px 6px 10px;color:#f3e6c4}
+.hd b{font:bold 22px monospace;letter-spacing:.12em;color:#e8c870}
+.hd span{font:13px sans-serif;color:#c9b88a}
+.hd i{font-style:normal;color:#6be08a}
+.toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:92%;background:rgba(20,14,10,.92);border:1px solid #6be08a;border-left:5px solid #6be08a;color:#f3e6c4;padding:8px 16px;font:bold 17px sans-serif;white-space:nowrap;opacity:0;transition:opacity .35s}
+.toast.on{opacity:1}
+.toast small{font-weight:normal;color:#b8f5c8;margin-left:8px}
+.empty{position:absolute;right:14px;bottom:12px;font:13px sans-serif;color:#7d6c4a}
+#st{position:fixed;right:8px;top:6px;z-index:5;font:11px sans-serif;color:#d9a640;background:rgba(20,14,10,.85);padding:2px 8px;display:none}
+/* look=virtual: holographic model of the building */
+body.virtual{background:#03070f}
+body.virtual #grid{gap:2px;background:linear-gradient(90deg,#0c5a78,#1de9ff 50%,#0c5a78)}
+body.virtual .q{background:#03070f}
+body.virtual .q:before,body.virtual .q:after{content:'';position:absolute;z-index:2;width:34px;height:34px;pointer-events:none;border:2px solid #39e3ff;filter:drop-shadow(0 0 4px #39e3ff)}
+body.virtual .q:before{left:6px;bottom:6px;border-right:0;border-top:0}
+body.virtual .q:after{right:6px;top:6px;border-left:0;border-bottom:0}
+body.virtual .hd{left:8px;top:8px;background:rgba(4,16,30,.78);border:1px solid rgba(57,227,255,.45);border-left:4px solid #39e3ff;box-shadow:0 0 14px rgba(57,227,255,.25)}
+body.virtual .hd b{color:#8ff1ff;text-shadow:0 0 8px rgba(57,227,255,.8)}
+body.virtual .hd span{color:#9cc4d4}
+body.virtual .empty{color:#3d7c95}
+body.virtual .toast{background:rgba(4,16,30,.92)}
+#scan{display:none}
+body.virtual #scan{display:block;position:fixed;inset:0;z-index:3;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(120,220,255,.035) 0 1px,transparent 1px 3px)}
+#badge{display:none}
+body.virtual #badge{display:flex;position:fixed;left:50%;top:50%;z-index:4;transform:translate(-50%,-50%);flex-direction:column;align-items:center;justify-content:center;width:132px;height:132px;border-radius:50%;
+ background:radial-gradient(circle,#0b2a44 0,#04101e 70%);border:2px solid #39e3ff;box-shadow:0 0 28px rgba(57,227,255,.55),inset 0 0 22px rgba(57,227,255,.3);color:#c9f6ff;text-align:center;font-family:monospace}
+#badge b{font-size:16px;letter-spacing:.14em;color:#8ff1ff;text-shadow:0 0 10px #39e3ff}
+#badge small{font-size:9px;letter-spacing:.2em;color:#7fb3c6;margin-top:4px}
+#badge em{font-style:normal;font-size:11px;letter-spacing:.18em;color:#ff6b8a;margin-top:7px}
+body.virtual .q:nth-child(4) .hd{left:84px}   /* keep the 14th floor title clear of the centre badge */
+#badge em:before{content:'\25CF ';animation:blink 1.2s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+</style></head><body>
+<div id="grid"></div><div id="scan"></div><div id="badge"><b>TECH WORLD</b><small>VIRTUAL OFFICE</small><em>LIVE</em></div><div id="st">Reconnecting…</div>
+<script>
+/* ===== Central Park ground-floor lobby: layout, walking and the elevator state machines =====
+   Units are pixels of the supplied lobby plan image (557 x 457), like the floor-14 plan. x east, y south.
+   From the plan: the entrance is at the bottom left (through a small vestibule), a dark carpet runs diagonally up to the right
+   towards the glazed wall, reception stands against the west wall left of the carpet, the two elevators stand side by side in
+   the far top-right corner, Mont Blanc fills the bottom middle and Segafredo the far right. */
+const LOBBY=(function(){
+  const GL=(x)=>66+(x-248)*0.3547;                       // the glazed north-west wall runs from (248,66) to (420,127)
+  const D0=[262,GL(262)],D1=[318,GL(318)],N=[0.334,-0.943];         // the main central entrance door and the outward direction
+  const R0=[D0[0]+N[0]*14,D0[1]+N[1]*14],R1=[D1[0]+N[0]*14,D1[1]+N[1]*14];
+  const P={
+    floor:[[135,95],[240,86],[248,66],D0,R0,R1,D1,[420,127],[525,172],[522,352],[135,355]],   // walkable lobby outline, with the door recess
+    building:[[48,10],[420,127],[525,172],[522,356],[78,356],[78,252],[50,248]],
+    door:{d0:D0,d1:D1,r0:R0,r1:R1,mid:[(D0[0]+D1[0])/2,(D0[1]+D1[1])/2]},
+    exitZone:[[D0[0]+N[0]*5,D0[1]+N[1]*5],R0,R1,[D1[0]+N[0]*5,D1[1]+N[1]*5]],
+    spawn:[278,98],
+    runner:[[140,310],[205,310],[300,70],[247,64]],
+    runnerFrom:[172,310],runnerTo:[266,90],
+    ppbox:[292,94,310,106],
+    desk:[148,156,172,222],
+    staff:[[141,172],[141,189],[141,206]],
+    // at the far end of the carpet, bottom left: the two elevators side by side along the south (Montblanc-side) wall, which meets the CENTRAL PARK sign wall at a right angle
+    elev:[{id:'A',x0:145,x1:168,y:355,stand:[156,336]},{id:'B',x0:178,x1:201,y:355,stand:[189,336]}],
+    call:{x:173,y:355,stand:[173,336]},
+    sign:{x:135,y0:228,y1:300},                                           // the black fluted CENTRAL PARK sign on the west wall
+    smartSign:{x0:150,x1:215},                                           // the SMART STORE sign on the top wall, on the same straight line as the main entrance door
+    sofas:[[350,115,397,132,'N'],[355,138,372,205,'W'],[385,138,400,205,'E']],   // the sofa group in the top-right (a horizontal sofa and two vertical ones facing each other)
+    circles:[],                                                         // no round column in the real lobby
+    montBlanc:[242,246,418,352],segafredo:[422,182,520,350],
+    blocks:[[148,156,172,222],[292,94,310,106],[350,115,397,132],[355,138,372,205],[385,138,400,205],[242,246,418,352],[422,182,520,350],[314,150,322,158]]  // desk, PP box, the three sofas, shops, little tree
+  };
+  const R=3,PROBE=[[0,0],[R,0],[-R,0],[0,R],[0,-R]];
+  function pip(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+    function walkable(x,y){
+    return PROBE.every(o=>{const px=x+o[0],py=y+o[1];
+      if(!pip(P.floor,px,py))return false;
+      if(P.blocks.some(b=>px>=b[0]&&px<=b[2]&&py>=b[1]&&py<=b[3]))return false;
+      if(P.circles.some(c=>Math.hypot(px-c[0],py-c[1])<c[2]))return false;
+      return true;});
+  }
+  function moveAvatar(av,dx,dy){
+    if(walkable(av.x+dx,av.y+dy)){av.x+=dx;av.y+=dy;return;}
+    if(dx&&walkable(av.x+dx,av.y)){av.x+=dx;return;}
+    if(dy&&walkable(av.x,av.y+dy)){av.y+=dy;}
+  }
+  const deskC=[(P.desk[0]+P.desk[2])/2,(P.desk[1]+P.desk[3])/2];
+  const nearDesk=(x,y)=>Math.hypot(x-(P.desk[2]+22),y-deskC[1])<70;
+  const nearCall=(x,y)=>Math.hypot(x-P.call.stand[0],y-P.call.stand[1])<26;
+  const atExit=(x,y)=>pip(P.exitZone,x,y);
+  const nearLifts=(x,y)=>Math.hypot(x-P.call.x,y-(P.call.y-14))<75;                 // close enough that the doors start to open by themselves
+  const doorAt=(x,y)=>P.elev.find(e=>inDoorZone(x,y,e))||null;                       // the elevator door the avatar stands in front of, if any
+  const boardable=el=>(el.phase==='open')||(el.phase==='opening'&&el.t/30>=.55);
+  const carOpen=(el,idx)=>idx===el.car?openFrac(el):0;                                 // only the serving car's doors move
+  const canBoard=(el,x,y)=>{const d=doorAt(x,y);return !!d&&P.elev.indexOf(d)===el.car&&boardable(el);};
+  const inDoorZone=(x,y,e)=>y>=e.y-13&&x>=e.x0+2&&x<=e.x1-2;
+  /* elevator car at the lobby: idle -> called (button lit) -> opening -> open -> closing -> idle */
+  const T_CALL=90,T_MOVE=30,T_OPEN=700;
+  /* a call sends ONE car (el.car) to the lobby, the one on the caller's near side; the other car stays shut */
+  const nearestCar=(x,y)=>{let b=0,bd=1e9;P.elev.forEach((e,i)=>{const d=Math.hypot(x-(e.x0+e.x1)/2,y-e.y);if(d<bd){bd=d;b=i;}});return b;};
+  const newEl=()=>({phase:'idle',t:0,lit:false,car:0,next:0});
+  function callEl(el,x,y){
+    if(el.phase==='idle'){el.car=(typeof x==='number')?nearestCar(x,y):el.next;el.phase='called';el.t=0;el.lit=true;return true;}
+    if(el.phase==='closing'){el.phase='called';el.t=0;el.lit=true;return true;}            // the same car re-opens
+    return false;}
+  function stepEl(el){el.t++;
+    if(el.phase==='called'&&el.t>=T_CALL){el.phase='opening';el.t=0;}
+    else if(el.phase==='opening'&&el.t>=T_MOVE){el.phase='open';el.t=0;}
+    else if(el.phase==='open'&&el.t>=T_OPEN){el.phase='closing';el.t=0;}
+    else if(el.phase==='closing'&&el.t>=T_MOVE){el.phase='idle';el.t=0;el.lit=false;el.next=1-el.car;}}
+  function openFrac(el){return el.phase==='opening'?el.t/T_MOVE:el.phase==='open'?1:el.phase==='closing'?1-el.t/T_MOVE:0;}
+  /* the ride in the cab: floor shown while going from one floor to another over time (11 frames per floor) */
+  const FRAMES_PER_FLOOR=11;
+  const rideLength=(a,b)=>Math.abs(b-a)*FRAMES_PER_FLOOR;
+  const shownFloor=(a,b,t)=>{const n=Math.min(Math.abs(b-a),Math.floor(t/FRAMES_PER_FLOOR));return a+Math.sign(b-a)*n;};
+  /* cab buttons: the two columns of the real panel, top to bottom */
+  const BUTTON_ROWS=[['16','17'],['14','15'],['12','13'],['10','11'],['8','9'],['6','7'],['4','5'],['2','3'],['B1','1']];
+  /* may the cab go from floor `from` to the button `to` (a number or a label such as 'B1')? `open` lists the floors that exist; floor 3 and the labels that are not numbers are never open */
+  const canGo=(from,to,open)=>{const n=Number(to);if(n===from)return {ok:false,msg:'You are already on floor '+n};if(!Number.isFinite(n)||n===3||(open||[]).indexOf(n)<0)return {ok:false,msg:'Floor '+to+' is coming soon'};return {ok:true};};
+  const arrival=f=>f===14?'scan':'direct';
+  return {PLAN:P,canGo,arrival,pip,walkable,moveAvatar,nearDesk,nearCall,nearLifts,doorAt,boardable,carOpen,canBoard,nearestCar,atExit,inDoorZone,newEl,callEl,stepEl,openFrac,rideLength,shownFloor,BUTTON_ROWS,T_CALL,T_MOVE,T_OPEN};
+})();
+
+
+/* ---- shared isometric drawing kit (used by every floor and the lobby): projection, primitives, helpers ---- */
+const FD=(function(){
+const U=.8,ZK=1.5,OX=0,OY=0;
+/* view rotation (quarter turns): 0 = the usual view from the south-east corner; 1 = from the south-west corner (e.g. the 13th floor seen from the lift side). R() turns plan coordinates before projecting. */
+let VROT=0;function R(x,y){return VROT===1?[y,-x]:VROT===2?[-x,-y]:VROT===3?[-y,x]:[x,y];}function RI(x,y){return VROT===1?[-y,x]:VROT===2?[-x,-y]:VROT===3?[y,-x]:[x,y];}
+function setView(k){VROT=((k|0)%4+4)%4;}function getView(){return VROT;}
+function FS(x,y,z){if(VROT){const r=R(x,y);x=r[0];y=r[1];}return [OX+(x-y)*U,OY+(x+y)*U/2-(z||0)*ZK];}
+function inv(sx,sy){const a=(sx-OX)/U,b=(sy-OY)*2/U;return RI((a+b)/2,(b-a)/2);}   // screen -> plan on the floor
+function mixc(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=p(a),B=p(b);return '#'+A.map((v,i)=>('0'+Math.round(v+(B[i]-v)*t).toString(16)).slice(-2)).join('');}
+function poly(g,pts,col){g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fill();}
+function area(p){let a=0;for(let i=0;i<p.length;i++){const q=p[(i+1)%p.length];a+=p[i][0]*q[1]-q[0]*p[i][1];}return a/2;}
+/* prism over a plan polygon: visible side faces (outward normal towards +x+y) and the top */
+function prism(g,P,z0,h,top,side,edge){
+  const sg=area(P)>0?1:-1;
+  for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length],dx=b[0]-a[0],dy=b[1]-a[1],nr=R(sg*dy,-sg*dx),nx=nr[0],ny=nr[1];   // facing test in the (possibly rotated) view
+    if(nx+ny<=0)continue;
+    const t=ny>nx?.0:.22;poly(g,[FS(a[0],a[1],z0),FS(b[0],b[1],z0),FS(b[0],b[1],z0+h),FS(a[0],a[1],z0+h)],side[0]==='#'?mixc(side,'#000000',t):side);}
+  poly(g,P.map(p=>FS(p[0],p[1],z0+h)),top);
+  {const ec=edge||(typeof top==='string'&&top[0]==='#'?mixc(top,'#000000',.5):'rgba(20,14,10,.5)');g.strokeStyle=ec;g.lineWidth=1.1;g.lineJoin='round';g.beginPath();P.forEach((p,i)=>{const s=FS(p[0],p[1],z0+h);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.stroke();}
+}
+let SHADOWS=false;function setShadows(on){SHADOWS=!!on;}
+function box(g,x0,y0,x1,y1,z0,h,top,side){if(SHADOWS&&z0<.5&&h>=3){const o=Math.min(5,h*.38);poly(g,[[x0+o,y0+o],[x1+o,y0+o],[x1+o,y1+o],[x0+o,y1+o]].map(p=>FS(p[0],p[1],.03)),'rgba(14,10,6,.22)');}prism(g,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],z0,h,top,side||mixc(top,'#000000',.25));}
+/* a plane standing on the segment a-b (inner face of a back wall, or any panel) */
+function panel(g,a,b,z0,z1,col){poly(g,[FS(a[0],a[1],z0),FS(b[0],b[1],z0),FS(b[0],b[1],z1),FS(a[0],a[1],z1)],col);}
+function rot(c,a,u,v){const r=a*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r);return [c[0]+u*cs-v*sn,c[1]+u*sn+v*cs];}
+function thickSeg(a,b,t){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L*t,ny=dx/L*t;return [[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]-nx,b[1]-ny],[a[0]-nx,a[1]-ny]];}
+function lamp(g,cx,cy,col){box(g,cx-8,cy-5,cx+8,cy+5,24,6,col||'#b03030','#7a1f1f');box(g,cx-6,cy-3,cx+6,cy+3,23,1,'#e0b040','#b08a20');}
+function wallPt(a,b,u,off,n){return [a[0]+(b[0]-a[0])*u+n[0]*off,a[1]+(b[1]-a[1])*u+n[1]*off];}
+function inNormal(a,b,cx,cy){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,n=[-dy/L,dx/L];return ((cx-(a[0]+b[0])/2)*n[0]+(cy-(a[1]+b[1])/2)*n[1])>0?n:[-n[0],-n[1]];}
+function ovalOn(g,a,b,n,u,zc,rw,rh,col){const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,du=rw/L,pts=[];for(let k=0;k<20;k++){const t=k/20*6.2832,p=wallPt(a,b,u+Math.cos(t)*du,1.7,n);pts.push(FS(p[0],p[1],zc+Math.sin(t)*rh));}poly(g,pts,col);}
+function chamf(r,c){const [x0,y0,x1,y1]=r;return [[x0+c,y0],[x1-c,y0],[x1,y0+c],[x1,y1-c],[x1-c,y1],[x0+c,y1],[x0,y1-c],[x0,y0+c]];}
+function lb(g,f,u0,v0,u1,v1,z0,h,top,side){prism(g,[rot(f.c,f.a,u0,v0),rot(f.c,f.a,u1,v0),rot(f.c,f.a,u1,v1),rot(f.c,f.a,u0,v1)],z0,h,top,side||mixc(top,'#000000',.3));}
+return {FS,inv,R,setView,getView,mixc,poly,prism,box,panel,thickSeg,rot,chamf,wallPt,inNormal,ovalOn,lamp,lb,setShadows};
+})();
+
+
+/* ---- floor engine: collision, doors, path-finding and walking for any floor plan (see PLAN of floor14.js for the data format) ---- */
+function createFloor(PLAN){
+const FDk=(typeof FD!=='undefined'?FD:require('./floor-kit.js')),rot=FDk.rot;
+function furnPoly(f){const hw=f.w/2,hh=f.h/2;return [rot(f.c,f.a,-hw,-hh),rot(f.c,f.a,hw,-hh),rot(f.c,f.a,hw,hh),rot(f.c,f.a,-hw,hh)];}
+function pip(p,x,y){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+function thick(w,t){const dx=w[2]-w[0],dy=w[3]-w[1],L=Math.hypot(dx,dy)||1,nx=-dy/L*t,ny=dx/L*t;return [[w[0]+nx,w[1]+ny],[w[2]+nx,w[3]+ny],[w[2]-nx,w[3]-ny],[w[0]-nx,w[1]-ny]];}
+function gridOf(fp){const xs=fp.map(p=>p[0]),ys=fp.map(p=>p[1]),x0=Math.min(...xs)-12,y0=Math.min(...ys)-12;return {ox:x0,oy:y0,w:Math.max(...xs)+12-x0,h:Math.max(...ys)+12-y0};}
+const BLOCK=[];
+PLAN.walls.forEach(w=>BLOCK.push(thick(w,2.5)));
+PLAN.desks.forEach(d=>BLOCK.push([[d[0],d[1]],[d[2],d[1]],[d[2],d[3]],[d[0],d[3]]]));
+PLAN.furn.forEach(f=>BLOCK.push(furnPoly(f)));
+const R=3,PROBE=[[0,0],[R,0],[-R,0],[0,R],[0,-R]];
+let BB=[];const bbox=p=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<y0)y0=q[1];if(q[1]>y1)y1=q[1];}return [x0,y0,x1,y1];};
+function blocked(px,py){if(BB.length!==BLOCK.length)BB=BLOCK.map(bbox);for(let i=0;i<BLOCK.length;i++){const b=BB[i];if(px<b[0]||px>b[2]||py<b[1]||py>b[3])continue;if(pip(BLOCK[i],px,py))return true;}return false;}   // the bounding boxes skip almost every polygon, so a probe costs a few comparisons
+function walkable(x,y){for(let k=0;k<PROBE.length;k++){const px=x+PROBE[k][0],py=y+PROBE[k][1];if(!pip(PLAN.footprint,px,py)||blocked(px,py))return false;}return true;}
+/* doors: sliding glass doors that block their segment until open >= .6 and open when someone is near, closing a moment after they have passed */
+const doors=(PLAN.doors||[]).map(d=>{const o=Object.assign({open:0,hold:0},d);if(o.orient==='h'){if(o.y!==undefined)o.y0=o.y1=o.y;o.y=o.y0;if(o.cx===undefined)o.cx=(o.x0+o.x1)/2;o.cy=o.y0;}else{if(o.x!==undefined)o.x0=o.x1=o.x;o.x=o.x0;if(o.cy===undefined)o.cy=(o.y0+o.y1)/2;o.cx=o.x0;}o.blk=thick([o.x0,o.y0,o.x1,o.y1],2.5);return o;});
+function doorFree(x,y){return doors.every(d=>d.open>=.6||PROBE.every(o=>!pip(d.blk,x+o[0],y+o[1])));}
+function stepDoor(av){doors.forEach(d=>{const ax=d.orient==='h'?30:26,ay=d.orient==='h'?26:30,near=((av.x-d.cx)/ax)**2+((av.y-d.cy)/ay)**2<1;if(near)d.hold=45;else if(d.hold>0)d.hold--;d.open=Math.max(0,Math.min(1,d.open+(d.hold>0?.1:-.1)));});}
+function resetDoor(){doors.forEach(d=>{d.open=0;d.hold=0;});}
+const free=(x,y)=>walkable(x,y)&&doorFree(x,y);
+const SLIDE=[[.5,1],[-.5,1],[1,.8],[-1,.8],[1.35,.6],[-1.35,.6]];   // [turn in radians, share of the step]: round a thin corner, along an angled wall, or off a face
+function moveAvatar(av,dx,dy){
+  if(free(av.x+dx,av.y+dy)){av.x+=dx;av.y+=dy;return;}
+  if(dx&&free(av.x+dx,av.y)){av.x+=dx;return;}
+  if(dy&&free(av.x,av.y+dy)){av.y+=dy;return;}
+  const L=Math.hypot(dx,dy);if(L<1e-6)return;
+  for(const s of SLIDE){const c=Math.cos(s[0]),sn=Math.sin(s[0]),mx=(dx*c-dy*sn)*s[1],my=(dx*sn+dy*c)*s[1];if(free(av.x+mx,av.y+my)){av.x+=mx;av.y+=my;return;}}
+}
+function roomAt(x,y){for(const r of PLAN.rooms)if(x>=r[2]&&x<=r[4]&&y>=r[3]&&y<=r[5])return r[0];return null;}
+/* a path around furniture and walls: breadth-first search on a 6-unit grid, then straightened */
+const GC={},DIRS8=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+function findPath(a,b){
+  const st=6,gr=PLAN.grid||gridOf(PLAN.footprint),ox=gr.ox,oy=gr.oy,W=Math.ceil(gr.w/st),H=Math.ceil(gr.h/st);
+  const cell=(x,y)=>[Math.round((x-ox)/st),Math.round((y-oy)/st)],pos=(i,j)=>[ox+i*st,oy+j*st];
+  const MC=GC[W+'x'+H+'@'+ox+','+oy]||(GC[W+'x'+H+'@'+ox+','+oy]={rel:new Int8Array(W*H).fill(-1),roo:new Int8Array(W*H).fill(-1),edge:new Int8Array(W*H*8).fill(-1)});   // the geometry never changes, so the answers are kept between searches
+  const relaxed=(i,j)=>{if(!(i>=0&&j>=0&&i<W&&j<H))return false;const k=j*W+i;if(MC.rel[k]<0)MC.rel[k]=walkable(pos(i,j)[0],pos(i,j)[1])?1:0;return MC.rel[k]===1;};
+  const roomy=(i,j)=>{if(!relaxed(i,j))return false;const k=j*W+i;if(MC.roo[k]<0){const p=pos(i,j);MC.roo[k]=(walkable(p[0]+4,p[1])&&walkable(p[0]-4,p[1])&&walkable(p[0],p[1]+4)&&walkable(p[0],p[1]-4))?1:0;}return MC.roo[k]===1;};   // some space around the cell, so the path does not hug furniture
+  const snap=(p,ok)=>{const c=cell(p[0],p[1]);if(ok(c[0],c[1]))return c;for(let r=1;r<9;r++){let best=null,bd=1e9;for(let di=-r;di<=r;di++)for(let dj=-r;dj<=r;dj++){if(Math.max(Math.abs(di),Math.abs(dj))!==r||!ok(c[0]+di,c[1]+dj))continue;const q=pos(c[0]+di,c[1]+dj),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=[c[0]+di,c[1]+dj];}}if(best)return best;}return null;};   // the nearest free cell, not the first one found
+  const key=(i,j)=>i*1000+j;
+  function search(){                                                                   // cheapest route: tight spots beside furniture cost more than open floor
+    const s=snap(a,relaxed),cb=cell(b[0],b[1]),g=relaxed(cb[0],cb[1])?cb:(snap(b,roomy)||snap(b,relaxed));if(!s||!g)return null;
+    const dist=new Map([[key(s[0],s[1]),0]]),prev=new Map([[key(s[0],s[1]),null]]),heap=[[0,s]];
+    const push=e=>{heap.push(e);let k=heap.length-1;while(k>0){const p=(k-1)>>1;if(heap[p][0]<=heap[k][0])break;[heap[p],heap[k]]=[heap[k],heap[p]];k=p;}};
+    const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let k=0;for(;;){const l=2*k+1,r=l+1;let m=k;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m===k)break;[heap[m],heap[k]]=[heap[k],heap[m]];k=m;}}return top;};
+    const tight=new Map();const isRoomy=(i,j)=>{const k=key(i,j);if(!tight.has(k))tight.set(k,roomy(i,j));return tight.get(k);};
+    let found=false;
+    while(heap.length){const [dc,c]=pop();if(dc>dist.get(key(c[0],c[1])))continue;if(c[0]===g[0]&&c[1]===g[1]){found=true;break;}
+      for(let di=0;di<8;di++){const d=DIRS8[di],ni=c[0]+d[0],nj=c[1]+d[1],k=key(ni,nj);if(!relaxed(ni,nj))continue;
+        const ek=(c[1]*W+c[0])*8+di;if(MC.edge[ek]<0){const p0=pos(c[0],c[1]),p1=pos(ni,nj);MC.edge[ek]=(walkable(p0[0]+(p1[0]-p0[0])/3,p0[1]+(p1[1]-p0[1])/3)&&walkable(p0[0]+(p1[0]-p0[0])*2/3,p0[1]+(p1[1]-p0[1])*2/3))?1:0;}
+        if(!MC.edge[ek])continue;
+        if(d[0]&&d[1]&&!(relaxed(c[0]+d[0],c[1])&&relaxed(c[0],c[1]+d[1])))continue;
+        const nd=dc+(d[0]&&d[1]?1.41:1)*(isRoomy(ni,nj)?1:6);if(nd<(dist.has(k)?dist.get(k):1e9)){dist.set(k,nd);prev.set(k,c);push([nd,[ni,nj]]);}}}
+    if(!found)return null;                                                              // a sealed spot (inside a closed lift car, say) has no path
+    const path=[];for(let c=g;c;c=prev.get(key(c[0],c[1])))path.push(pos(c[0],c[1]));return path.reverse();
+  }
+  let path=search();if(!path)return [];
+  if(walkable(a[0],a[1]))path.unshift([a[0],a[1]]);                                      // start from where the avatar really stands
+  const clear=(p,r)=>{const L=Math.hypot(r[0]-p[0],r[1]-p[1])||1,n=Math.ceil(L/3),px=-(r[1]-p[1])/L*4,py=(r[0]-p[0])/L*4;for(let i=1;i<=n;i++){const x=p[0]+(r[0]-p[0])*i/n,y=p[1]+(r[1]-p[1])*i/n;if(!walkable(x,y)||!walkable(x+px,y+py)||!walkable(x-px,y-py))return false;}return true;};
+  const out=[];let i=0;while(i<path.length-1){let j=path.length-1;while(j>i+1&&!clear(path[i],path[j]))j--;out.push(path[j]);i=j;}
+  /* a waypoint pressed against a table or wall edge cannot be followed (the avatar overshoots it and cannot get past): move it to the roomiest spot within 4 units */
+  const room=(x,y)=>{let r=0;for(;r<5;r+=.5){for(let a=0;a<8;a++){const c=Math.cos(a*Math.PI/4),s=Math.sin(a*Math.PI/4);if(!walkable(x+c*(r+.5),y+s*(r+.5)))return r;}}return r;};   // how far the avatar can shift in every direction from here
+  const legOk=(p,q)=>{const L=Math.hypot(q[0]-p[0],q[1]-p[1]),n=Math.ceil(L/2);for(let k=1;k<=n;k++)if(!walkable(p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n))return false;return true;};
+  for(let k=0;k<out.length-1;k++){const w=out[k];if(room(w[0],w[1])>=2)continue;let best=w,br=room(w[0],w[1]);
+    for(let dx=-4;dx<=4;dx+=1)for(let dy=-4;dy<=4;dy+=1){const x=w[0]+dx,y=w[1]+dy;if(!walkable(x,y))continue;const r=room(x,y)-(Math.abs(dx)+Math.abs(dy))*.02;if(r>br+.25){const prevP=k?out[k-1]:path[0];if(legOk(prevP,[x,y])&&legOk([x,y],out[k+1])){br=r;best=[x,y];}}}
+    out[k]=best;}
+  const last=out[out.length-1]||a;                                                      // finish exactly on the target when the last short leg is free
+  if(walkable(b[0],b[1])&&Math.hypot(last[0]-b[0],last[1]-b[1])<28){let free=true;const n=Math.ceil(Math.hypot(last[0]-b[0],last[1]-b[1])/2);for(let i=1;i<=n;i++)if(!walkable(last[0]+(b[0]-last[0])*i/n,last[1]+(b[1]-last[1])*i/n)){free=false;break;}if(free)out.push([b[0],b[1]]);}
+  return out;
+}
+/* moves the avatar along a path (an array of waypoints, consumed as they are reached); true while it actually moves */
+function walkAlong(av,path,sp){
+  while(path.length){const t=path[0],ex=t[0]-av.x,ey=t[1]-av.y,d=Math.hypot(ex,ey);if(d<3){path.shift();continue;}
+    const bx=av.x,by=av.y;moveAvatar(av,ex/d*sp,ey/d*sp);
+    if(Math.hypot(av.x-bx,av.y-by)>.2)return true;
+    for(const r of [.5,-.5,1,-1,1.5,-1.5]){const c=Math.cos(r),sn=Math.sin(r);moveAvatar(av,(ex*c-ey*sn)/d*sp,(ex*sn+ey*c)/d*sp);if(Math.hypot(av.x-bx,av.y-by)>.2)return true;}   // a thin corner: step round it
+    return false;}
+  return false;
+}
+return {PLAN,BLOCK,FS:FDk.FS,inv:FDk.inv,walkable,moveAvatar,findPath,walkAlong,roomAt,pip,doors,door:doors[0],stepDoor,resetDoor,doorFree};
+}
+
+
+/* ---- generic floor painter: any floor plan with PLAN.theme / PLAN.decor, plus registries for wall kinds, desk types and furniture types ---- */
+const drawFloorGeneric=(function(){
+const {FS,mixc,poly,prism,box,panel,thickSeg,chamf,lamp,lb,rot}=FD;
+const WALLKINDS={},DESKTYPES={},FURNTYPES={},BUILTIN_DESK=['arm','steps','table','screen','tea','sofa','plant','stool','kit','cab','bean','tv','cabs','recep','sink','frame','bigplant','trophy','red','colcab','col','desk','navy','exec'];
+FD.wallKind=(k,fn)=>{WALLKINDS[k]=fn;};
+FD.deskType=(k,fn)=>{DESKTYPES[k]=fn;};
+FD.furnType=(k,fn)=>{FURNTYPES[k]=fn;};
+FD.hasDeskType=k=>k in DESKTYPES||BUILTIN_DESK.indexOf(k)>=0;
+FD.hasWallKind=k=>k in WALLKINDS;
+FD.hasFurnType=k=>k in FURNTYPES||[undefined,'desk','navy','exec','board'].indexOf(k)>=0;
+/* built-in wall kinds: paint(g,T,a,b,w) with T the wall's footprint polygon (half-thickness 2) and a-b the chunk */
+FD.wallKind('rb',(g,T)=>prism(g,T,0,15,'#8a4a3a','#6e3a2e','#4a251c'));
+FD.wallKind('pw',(g,T,a,b)=>prism(g,thickSeg(a,b,2.4),0,14,'#ead2b6','#dcb592','#a97d5c'));
+FD.wallKind('wd',(g,T,a,b)=>prism(g,thickSeg(a,b,2.4),0,14,'#6a4a34','#58392a','#3a251a'));
+FD.wallKind('gt',(g,T)=>prism(g,T,0,22,'rgba(205,236,246,.5)','rgba(175,220,235,.38)','#3b424c'));
+FD.wallKind('g',(g,T,a,b)=>{prism(g,T,0,14,'rgba(200,235,245,.55)','rgba(170,215,232,.42)','#2a2f3a');box(g,b[0]-.7,b[1]-.7,b[0]+.7,b[1]+.7,0,14.8,'#2a2f3a','#1a1d24');});
+FD.wallKind('b',(g,T,a,b)=>prism(g,thickSeg(a,b,3),0,9,'#2c4fb0','#1c3480','#4a6fd0'));
+FD.wallKind('s',(g,T)=>prism(g,T,0,15,'#d9d3c6','#b6b0a2','#a29c8e'));
+function drawFurn(g,f){
+  if(FURNTYPES[f.t])return FURNTYPES[f.t](g,f);
+  const hw=f.w/2,hh=f.h/2,ty=f.t||'desk',L=(u,v)=>rot(f.c,f.a,u,v);
+  if(ty==='board'){
+    for(let k=0;k<5;k++){const v=-hh+(k+.5)*f.h/5;lb(g,f,-hw-8,v-3.5,-hw-1,v+3.5,0,5,'#2a8a9a','#1a5a66');lb(g,f,-hw-9,v-3.5,-hw-7,v+3.5,0,10,'#2a8a9a','#1a5a66');}
+    prism(g,chamf([-hw,-hh,hw,hh],11).map(q=>rot(f.c,f.a,q[0],q[1])),0,6,'#15171c','#0a0b0e');prism(g,chamf([-hw+3,-hh+3,hw-3,hh-3],9).map(q=>rot(f.c,f.a,q[0],q[1])),6,.6,'#262a32','#262a32');
+    for(let k=0;k<5;k++){const v=-hh+(k+.5)*f.h/5;lb(g,f,hw+1,v-3.5,hw+8,v+3.5,0,5,'#2a8a9a','#1a5a66');lb(g,f,hw+7,v-3.5,hw+9,v+3.5,0,10,'#2a8a9a','#1a5a66');}
+    return;}
+  const navy=ty==='navy'||ty==='exec',top=navy?'#3a4668':'#3fa9b5',side=navy?'#262f4a':'#2a7885',chTop=navy?'#b0302a':'#d12a2a',chSide=navy?'#7a1f1c':'#22262e',sp=[];
+  (f.ch||'').replace(/([NSWE])(\d)/g,(m,s,n)=>{sp.push([s,+n]);return m;});
+  const chair=(s,k,n)=>{const t=(k+.5)/n;let u,v;if(s==='N'){u=-hw+t*f.w;v=-hh-4.5;}else if(s==='S'){u=-hw+t*f.w;v=hh+4.5;}else if(s==='W'){u=-hw-4.5;v=-hh+t*f.h;}else{u=hw+4.5;v=-hh+t*f.h;}
+    lb(g,f,u-3.5,v-3.5,u+3.5,v+3.5,0,navy?6:4,chTop,chSide);
+    const bu=s==='W'?u-3.5:s==='E'?u+2.5:u-3.5,bv=s==='N'?v-3.5:s==='S'?v+2.5:v-3.5;lb(g,f,bu,bv,bu+(s==='W'||s==='E'?1:7),bv+(s==='N'||s==='S'?1:7),0,navy?11:9,chSide,chSide);};
+  sp.filter(x=>x[0]==='N'||x[0]==='W').forEach(x=>{for(let k=0;k<x[1];k++)chair(x[0],k,x[1]);});
+  lb(g,f,-hw,-hh,hw,hh,0,6,top,side);
+  sp.forEach(x=>{for(let k=0;k<x[1];k++){const t=(k+.5)/x[1],s=x[0];let u,v,w2=7,h2=7;if(s==='N'){u=-hw+t*f.w;v=-hh+2;}else if(s==='S'){u=-hw+t*f.w;v=hh-2;}else if(s==='W'){u=-hw+2;v=-hh+t*f.h;}else{u=hw-2;v=-hh+t*f.h;}lb(g,f,u-3.5,v-1.2,u+3.5,v+1.2,6,5,'#8ab8f0','#222a3a');}});
+  sp.filter(x=>x[0]==='S'||x[0]==='E').forEach(x=>{for(let k=0;k<x[1];k++)chair(x[0],k,x[1]);});
+  if(f.w*f.h>3000)lamp(g,f.c[0],f.c[1],'#b03030');
+  if(f.w>=50&&!navy){lb(g,f,-hw*.75,-1.3,hw*.75,1.3,34,1.8,'#fbf7e8','#cfc8b0');lb(g,f,-hw*.75,-1.3,hw*.75,-1.1,31,3,'#9aa0a8','#9aa0a8');}
+}
+function builtinDesk(g,d,night){
+  const ty=d[4];
+  if(ty==='arm'){box(g,d[0],d[1],d[2],d[3],0,6,'#8a6a4a','#5e4630');box(g,d[0],d[1],d[2],d[1]+4,6,7,'#6e5238','#4a3624');return;}
+  if(ty==='steps'){for(let i=0;i<5;i++)box(g,d[0],d[1]+i*8,d[2],d[1]+i*8+8,0,3+i*3,i%2?'#cfcac0':'#e2ddd2','#a09a8e');return;}
+  if(ty==='table'&&d[0]===418){box(g,d[0],d[1],d[2],d[3],0,6,'#15171c','#0a0b0e');for(let i=0;i<4;i++){box(g,d[0]+4+i*12,d[1]-7,d[0]+12+i*12,d[1]-1,0,5,'#2a8a9a','#1a5a66');box(g,d[0]+4+i*12,d[3]+1,d[0]+12+i*12,d[3]+7,0,5,'#2a8a9a','#1a5a66');}lamp(g,(d[0]+d[2])/2-10,(d[1]+d[3])/2,'#26365e');lamp(g,(d[0]+d[2])/2+10,(d[1]+d[3])/2,'#26365e');return;}
+  if(ty==='table'){box(g,d[0],d[1],d[2],d[3],0,6,'#d8d4c8','#a8a396');return;}
+  if(ty==='screen'){box(g,d[0],d[1],d[2],d[3],0,16,'#0e1014','#06070a');return;}
+  if(ty==='tea'){box(g,d[0],d[1],d[2],d[3],0,8,'#262a32','#15181e');box(g,d[0]+2,d[1]+2,d[2]-2,d[3]-2,8,.6,'#3a4048','#3a4048');lamp(g,(d[0]+d[2])/2-12,(d[1]+d[3])/2,'#9a2a2e');lamp(g,(d[0]+d[2])/2+12,(d[1]+d[3])/2,'#9a2a2e');return;}
+  if(ty==='sofa'){box(g,d[0],d[1],d[2],d[3],0,5,'#2f5f9a','#1f3f6a');box(g,d[0],d[1]-.5,d[2],d[1]+2.5,5,4,'#274e84','#1a3558');return;}
+  if(ty==='plant'){const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,d[0],d[1],d[2],d[3],0,5,'#8a8f98','#5a5f68');[[-2,-2,17],[2,-1,22],[-1,2,19],[2,2,14]].forEach((o,i)=>box(g,cx+o[0]-1,cy+o[1]-1,cx+o[0]+1,cy+o[1]+1,5,o[2]-5,i%2?'#4fb59a':'#3a9a82','#2a6f5e'));return;}
+  if(ty==='stool'){box(g,d[0],d[1],d[2],d[3],0,7,'#d9262c','#8f1a1e');return;}
+  if(ty==='kit'){box(g,d[0],d[1],d[2],d[3],0,9,'#b9a98a','#8a7a5c');box(g,d[0]+3,d[1]+3,d[2]-3,d[1]+9,9,1.5,'#4a5262');return;}
+  if(ty==='cab'){box(g,d[0],d[1],d[2],d[3],0,16,'#cfc2a8','#a09478');return;}
+  if(ty==='bean'){beanBag(g,d,'#d9483e','#8a2018');return;}
+  if(ty==='tv'){const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,d[0],cy-6,d[2],cy+6,0,1,'#3a3d42','#202226');box(g,cx-.7,cy-.7,cx+.7,cy+.7,1,7,'#c9ced8','#8a909c');   // a large TV on a stand
+    box(g,d[0]+2.6,d[1],d[0]+5.4,d[3],8,17,'#0e1014','#06070a');panel(g,[d[0]+5.5,d[1]+1.2],[d[0]+5.5,d[3]-1.2],9.2,24,'#141a26');panel(g,[d[0]+5.55,d[1]+3],[d[0]+5.55,cy],15,23,'rgba(120,150,210,.14)');return;}
+  if(ty==='cabs'){box(g,d[0],d[1],d[2],d[3],0,24,'#aeb6c4','#8b93a2');[[d[0]+6,d[0]+22],[d[0]+28,d[0]+44]].forEach(r=>box(g,r[0],d[1]-1,r[1],d[1]+1,0,18,'#c9ced8','#9aa1b0'));return;}
+  if(ty==='recep'){box(g,d[0],d[1],d[2],d[3],0,8,'#8b8f96','#5e6168');box(g,d[0]-1,d[1]-1,d[2]+1,d[3]+1,8,1.5,'#3a3d42','#202226');box(g,d[0]+10,d[3]-22,d[0]+14,d[3]-8,9.5,7,'#15171c','#0a0b0e');box(g,d[0]+10,d[1]+6,d[0]+14,d[1]+20,9.5,7,'#15171c','#0a0b0e');box(g,d[2]-4,d[1]+8,d[2]+.5,d[3]-8,0,4,'#c03030','#802020');return;}
+  if(ty==='sink'){box(g,d[0],d[1],d[2],d[3],0,7,'#e8eef2','#b7c0c8');box(g,d[0]+2,d[1]+2,d[2]-2,d[3]-2,7,.8,'#4fb59a','#2f7d6a');return;}
+  if(ty==='frame'){box(g,d[0],d[1],d[2],d[3],0,19,'#7a2f2a','#5a1f1c');return;}
+  if(ty==='bigplant'){const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,d[0],d[1],d[2],d[3],0,7,'#1b1d22','#0e0f12');[[-3,-2,16,'#2f7d3a'],[3,-1,20,'#3f9a4a'],[0,3,14,'#2f7d3a'],[-2,2,22,'#3f9a4a'],[3,3,17,'#2f7d3a']].forEach(o=>box(g,cx+o[0]-2.2,cy+o[1]-2.2,cx+o[0]+2.2,cy+o[1]+2.2,7,o[2]-7,o[3],'#1f5a29'));return;}
+  if(ty==='trophy'){box(g,d[0],d[1],d[2],d[3],0,9,'#e0d6c2','#b4a98f');box(g,d[0]-.5,d[1]-.5,d[2]+.5,d[3]+.5,9,1.2,'#b8bec8','#8a909c');
+    for(let i=0;i<5;i++){const x=d[0]+3+i*(d[2]-d[0]-6)/4;box(g,x-1,d[1]+4,x+1,d[1]+6,10.2,5,i%2?'#ffffff':'#e8e8f0','#c8c8d4');}box(g,(d[0]+d[2])/2-3,d[1]+3,(d[0]+d[2])/2+3,d[1]+9,10.2,5,'#c0c8d4','#7a828e');return;}
+  if(ty==='red'){const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,cx-1.2,cy-1.2,cx+1.2,cy+1.2,0,5,'#1b1d22','#0e0f12');box(g,cx-8,cy-.6,cx+8,cy+.6,0,1,'#1b1d22','#0e0f12');box(g,cx-.6,cy-8,cx+.6,cy+8,0,1,'#1b1d22','#0e0f12');
+    prism(g,chamf([d[0]-2,d[1]-2,d[2]+2,d[3]+2],4),5,1.4,'#f0d8c4','#c8a58a');   // round table with a black star base
+    [[d[0]-7,d[1]+3,'#7a3a5a','#4a1a34'],[d[2]+2,d[1]+3,'#7a3a5a','#4a1a34'],[d[0]+3,d[1]-7,'#7a3a5a','#4a1a34'],[d[0]+3,d[3]+2,'#c06a9a','#8a3a66']].forEach(c=>box(g,c[0],c[1],c[0]+5,c[1]+5,0,4,c[2],c[3]));return;}
+  if(ty==='colcab'){const x0=d[0],x1=d[2],ym=(d[1]+d[3])/2,c0=ym-7,c1=ym+7;                 // cabinets with maroon tops either side of the middle column
+    [[d[1],c0],[c1,d[3]]].forEach(r=>{box(g,x0,r[0],x1,r[1],0,8.5,'#e4dac6','#bdb29a');box(g,x0-.5,r[0],x1+.5,r[1],8.5,1.3,'#8a3a34','#5e2420');});
+    box(g,x0,c0,x1,c1,0,26,'#8a4a48','#5e2e2c');return;}
+  if(ty==='col'){const mar=d[0]===363||d[0]===503;box(g,d[0],d[1],d[2],d[3],0,26,mar?'#8a4a48':'#a7adb6',mar?'#5e2e2c':'#7d838c');return;}
+  const navy=ty==='navy'||ty==='exec',top=navy?'#3a4668':'#3fa9b5',side=navy?'#262f4a':'#2a7885';
+  box(g,d[0],d[1],d[2],d[3],0,6,top,side);
+  const w=d[2]-d[0],h=d[3]-d[1],chairTop=navy?'#b0302a':'#d12a2a',chairSide=navy?'#7a1f1c':'#22262e';
+  if(w>=h){for(let x=d[0]+4;x<d[2]-3;x+=13){const mid=(d[1]+d[3])/2;box(g,x,mid-1,x+7,mid+2,6,5,'#8ab8f0','#222a3a');box(g,x,d[3]+2,x+8,d[3]+8,0,navy?6:4,chairTop,chairSide);box(g,x+1,d[3]+7,x+7,d[3]+9,0,navy?11:9,chairSide,chairSide);}}
+  else{for(let y=d[1]+4;y<d[3]-3;y+=13){const mid=(d[0]+d[2])/2;box(g,mid-1,y,mid+2,y+7,6,5,'#8ab8f0','#222a3a');box(g,d[2]+2,y,d[2]+8,y+8,0,navy?6:4,chairTop,chairSide);box(g,d[2]+7,y+1,d[2]+9,y+7,0,navy?11:9,chairSide,chairSide);}}
+  if(!navy&&w*h>1100&&((d[0]*7+d[1]*3)%2===0))lamp(g,(d[0]+d[2])/2,(d[1]+d[3])/2,'#b03030');
+}
+function drawDesk(g,d,night){const fn=DESKTYPES[d[4]];if(fn)return fn(g,d,night);builtinDesk(g,d,night);}
+function drawMarker(g,m,t,near,done){
+  const c=FS(m.x,m.y,0),p=1+.12*Math.sin(t/12+m.x),r=11*p;
+  g.fillStyle=done?'rgba(107,224,138,.3)':'rgba(255,220,100,'+(near?.5:.28)+')';g.beginPath();g.ellipse(c[0],c[1],r*1.5,r*.75,0,0,6.283);g.fill();
+  g.strokeStyle=done?'#6be08a':'#ffd966';g.lineWidth=1.4;g.beginPath();g.ellipse(c[0],c[1],r*1.5,r*.75,0,0,6.283);g.stroke();
+  const bob=Math.sin(t/10+m.y)*2;g.fillStyle=done?'#6be08a':'#ffd966';g.beginPath();g.moveTo(c[0],c[1]-20+bob);g.lineTo(c[0]-4,c[1]-27+bob);g.lineTo(c[0]+4,c[1]-27+bob);g.closePath();g.fill();
+}
+function drawAvatar(g,a,t){
+  const s=FS(a.x,a.y,0),st=a.moving?Math.floor(t/6)%2:0,bob=a.moving&&st?1:0;
+  g.save();g.translate(Math.round(s[0]),Math.round(s[1]));
+  g.strokeStyle=a.ring||'#6be08a';g.lineWidth=1.4;g.fillStyle=a.ringFill||'rgba(107,224,138,.22)';g.beginPath();g.ellipse(0,0,13,6.5,0,0,6.283);g.fill();g.stroke();
+  g.scale(1.5,1.5);
+  const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
+  R(-3,-1,7,2,'rgba(20,14,10,.4)');R(-2,-3,2,3-st,'#1b1b24');R(1,-3,2,3-(1-st),'#1b1b24');
+  R(-3,-10-bob,6,7,a.jacket||'#d9262c');R(-3,-6-bob,6,1,'#f2c14e');R(-3,-10-bob,1,7,a.jacketDark||'#a81c22');R(-4,-9-bob,1,4,'#f0c9a0');R(3,-9-bob,1,4,'#f0c9a0');
+  R(-2,-14-bob,4,4,'#f0c9a0');R(-2,-15-bob,4,2,'#2a1f1a');R(-3,-14-bob,1,2,'#2a1f1a');
+  g.restore();
+}
+/* a sliding glass door in a wall run along x ('h') or y ('v'): two leaves slide apart into the wall when it opens */
+/* the glass wall a door sits in ('g' or 'gt'), if any: a wall of that kind with an end on one of the door's jambs */
+function glassWallOf(D,P){if(D._gw!==undefined)return D._gw;const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<2.5,J=[[D.x0,D.y0],[D.x1,D.y1]];
+  const w=(P&&P.walls||[]).find(w=>(w[4]==='g'||w[4]==='gt')&&J.some(j=>near(j,[w[0],w[1]])||near(j,[w[2],w[3]])));return D._gw=w?w[4]:null;}
+function paintDoor(g,D,P){
+  const h=D.orient==='h',o=D.open,off=(h?D.y0:D.x0)-1.4,a0=h?D.x0:D.y0,a1=h?D.x1:D.y1,c=h?D.cx:D.cy,Q=s=>h?[s,off]:[off,s],L=(a,b)=>thickSeg(Q(a),Q(b),.7);
+  const gw=D.style!=='solid'&&glassWallOf(D,P);
+  if(gw){   // a door in a glass wall looks like the wall itself: same glass, same height, a slim dark post on each leaf edge (owner's note: meeting-room doors match their glass walls, every floor)
+    const Q2=s=>h?[s,D.y0]:[D.x0,s],L2=(a,b)=>thickSeg(Q2(a),Q2(b),2),HH=gw==='gt'?22:14,top=gw==='gt'?'rgba(205,236,246,.5)':'rgba(200,235,245,.55)',side=gw==='gt'?'rgba(175,220,235,.38)':'rgba(170,215,232,.42)',ed=gw==='gt'?'#3b424c':'#2a2f3a';
+    const sl=Math.min(18,(a1-a0)/2)*o,post=s=>{const p=Q2(s);box(g,p[0]-.7,p[1]-.7,p[0]+.7,p[1]+.7,0,HH+.8,ed,'#1a1d24');};
+    prism(g,L2(a0-sl,c-sl),0,HH,top,side,ed);prism(g,L2(c+sl,a1+sl),0,HH,top,side,ed);post(c-sl);post(c+sl);return;}
+  if(D.style==='solid'){   // an opaque panel door (restrooms, small rooms): two leaves slide into the wall like the glass door
+    const col=D.col||['#8d9097','#73767c','#4a4d52'],hh=15,lv=(x0,x1)=>prism(g,L(x0,x1),0,hh,col[0],col[1],col[2]);
+    lv(a0-9*o,c-9*o);lv(c+9*o,a1+9*o);return;}
+  prism(g,L(a0-18*o,c-18*o),0,21,'rgba(210,240,250,.5)','rgba(180,224,238,.5)','#3b424c');prism(g,L(c+18*o,a1+18*o),0,21,'rgba(210,240,250,.5)','rgba(180,224,238,.5)','#3b424c');
+  prism(g,thickSeg(Q(c-18*o-.6),Q(c-18*o+.6),1.1),0,21,'#59616e','#3b424c');prism(g,thickSeg(Q(c+18*o-.6),Q(c+18*o+.6),1.1),0,21,'#59616e','#3b424c');
+  box(g,D.x0-2,D.y0-2,D.x1+2,D.y1+2,21,3,'#59616e','#3b424c');
+  if(h)box(g,c-3,off-.9,c+3,off+.9,24,1.6,o>.05?'#6be08a':'#e8e8ea','#9a9ea6');else box(g,off-.9,c-3,off+.9,c+3,24,1.6,o>.05?'#6be08a':'#e8e8ea','#9a9ea6');
+}
+/* the floor-to-ceiling shell along the footprint edges: PLAN.theme.edges = {wall:[edge indexes], glass:[...], rim:[...]}; edge i runs from footprint[i] to footprint[i+1] */
+function paintEdges(g,P,night,TH,H,WALLC){
+  const FP=P.footprint;let E=(P.theme&&P.theme.edges)||{};const RC=(P.theme&&P.theme.rim)||['#e6e2da','#a09d99','#2a2420'],seg=i=>[FP[i],FP[(i+1)%FP.length]];
+  if(FD.getView()){   // rotated view: edges facing the viewer drop to a low rim, rims now at the back rise to full walls
+    const A=(()=>{let a=0;for(let i=0;i<FP.length;i++){const q=FP[(i+1)%FP.length];a+=FP[i][0]*q[1]-q[0]*FP[i][1];}return a>0?1:-1;})(),front=i=>{const s=seg(i),n=FD.R(A*(s[1][1]-s[0][1]),-A*(s[1][0]-s[0][0]));return n[0]+n[1]>0;};
+    const kind=i=>(E.wall||[]).includes(i)?'wall':(E.glass||[]).includes(i)?'glass':(E.rim||[]).includes(i)?'rim':null,N={wall:[],glass:[],rim:[]};
+    FP.forEach((_,i)=>{const k=kind(i);if(!k)return;N[front(i)?'rim':k==='rim'?'wall':k].push(i);});E=N;}
+  (E.wall||[]).map(seg).forEach(s=>prism(g,thickSeg(s[0],s[1],TH),0,H,WALLC[0],WALLC[1],WALLC[2]));
+  (E.glass||[]).map(seg).forEach(sg=>{const a=sg[0],b=sg[1],n=Math.max(2,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/36));
+   for(let i=0;i<n;i++){const u0=i/n,u1=(i+1)/n,p0=[a[0]+(b[0]-a[0])*u0,a[1]+(b[1]-a[1])*u0],p1=[a[0]+(b[0]-a[0])*u1,a[1]+(b[1]-a[1])*u1];
+     panel(g,p0,p1,0,H,mixc('#bfe3f2','#355a86',night*.75));if(i%3!==1)panel(g,p0,p1,H*.5,H*.97,'#ebe9e3');else panel(g,p0,p1,H*.55,H*.85,'rgba(255,255,255,.18)');
+     g.strokeStyle='#59616e';g.lineWidth=1.2;const s0=FS(p0[0],p0[1],0),s1=FS(p0[0],p0[1],H);g.beginPath();g.moveTo(s0[0],s0[1]);g.lineTo(s1[0],s1[1]);g.stroke();}
+   const T=thickSeg(a,b,TH);prism(g,T,0,3,WALLC[0],WALLC[1],WALLC[2]);prism(g,T,H-3,3,WALLC[0],WALLC[1],WALLC[2]);});
+  (E.rim||[]).map(seg).forEach(s=>prism(g,thickSeg(s[0],s[1],TH),0,5,RC[0],RC[1],RC[2]));
+}
+/* a soft bean bag: stacked rounded layers that narrow towards the top and lean back, with a seat dent at the front (top: lit colour, side: shadow colour) */
+function beanBag(g,d,top,side){const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2,R=Math.min(d[2]-d[0],d[3]-d[1])/2,H=Math.max(5,R*.62),N=12,M=24;
+  const layer=(z,r,ox,oy,col)=>{g.fillStyle=col;g.beginPath();for(let i=0;i<=M;i++){const a=i/M*6.2832,q=FS(cx+ox+Math.cos(a)*r,cy+oy+Math.sin(a)*r*.96,z);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}g.fill();};
+  for(let k=0;k<=N;k++){const u=k/N,z=u*H,r=R*(1-.28*u*u)*(u<.15?.88+u*.8:1),o=-.32*R*u;layer(z,r,o,o,k===N?top:mixc(side,top,u*.75));}
+  const dz=H*.72,dr=R*.5;layer(dz,dr,R*.22,R*.22,mixc(top,'#000000',.16));layer(dz+.25,dr*.72,R*.24,R*.24,mixc(top,'#000000',.06));}
+FD.beanBag=beanBag;
+function drawFloorGeneric(F,g,cam,t,av,opt){
+  opt=opt||{};FD.setView(cam.rot||0);try{return drawFloorBody(F,g,cam,t,av,opt);}finally{FD.setView(0);}}   // cam.rot: quarter-turn view rotation (1 = seen from the south-west)
+function drawFloorBody(F,g,cam,t,av,opt){
+  FD.setShadows(true);const night=opt.night||0,P=F.PLAN,th=P.theme||{};
+  g.setTransform(1,0,0,1,0,0);g.imageSmoothingEnabled=false;
+  const bgr=g.createRadialGradient(cam.VW/2,cam.VH/2,40,cam.VW/2,cam.VH/2,Math.max(cam.VW,cam.VH)*.7);bgr.addColorStop(0,mixc('#241913','#0e0a1c',night*.6));bgr.addColorStop(1,'#0c0807');g.fillStyle=bgr;g.fillRect(0,0,cam.VW,cam.VH);
+  const zy=cam.zf*(cam.sy||1);   // cam.sy: optional vertical stretch (the four-floor screen stretches the long, low 14th floor to fill its quarter)
+  g.setTransform(cam.zf,0,0,zy,Math.round(cam.VW/2-cam.x*cam.zf),Math.round(cam.VH/2-cam.y*zy));
+  if(opt.under)opt.under(g,FS);   // optional painter under the building (the four-floor screen's 'virtual' grid)
+  const FP=P.footprint;
+  if(typeof th.backdrop==='function'&&!opt.noBackdrop)th.backdrop(g,{FS,prism,mixc,night});
+  const TH=2.8,H=th.wallH||28,WALLC=th.wallc||['#d9d5cd','#a5a3a8','#2a2420'];
+  prism(g,FP,-5,5,'#cfcbc3','#8f8c88','#2a2420');                                   // floor slab
+  poly(g,FP.map(p=>FS(p[0],p[1],0)),th.floorColour||'#a39c90');
+  const tint=th.roomTint||{};
+  g.save();if(th.clipTints){g.beginPath();FP.forEach((p,i)=>{const s=FS(p[0],p[1],0);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.clip();}   // theme.clipTints: room tints never spill outside the footprint (floor 14 keeps its original look)
+  P.rooms.forEach(r=>{poly(g,[[r[2],r[3]],[r[4],r[3]],[r[4],r[5]],[r[2],r[5]]].map(p=>FS(p[0],p[1],.05)),tint[r[0]]||th.floorColour||'#a39c90');});
+  g.restore();
+  if(th.finish)th.finish(g,{FP,FS,poly,mixc,night});
+  paintEdges(g,P,night,TH,H,WALLC);
+  // items sorted by depth
+  const items=[];
+  const add=(x,y,f)=>{const r=FD.R(x,y);items.push({d:r[0]+r[1],f});};
+  P.walls.forEach(w=>{const L=Math.hypot(w[2]-w[0],w[3]-w[1]),n=Math.max(1,Math.ceil(L/24));
+    for(let i=0;i<n;i++){const a=[w[0]+(w[2]-w[0])*i/n,w[1]+(w[3]-w[1])*i/n],b=[w[0]+(w[2]-w[0])*(i+1)/n,w[1]+(w[3]-w[1])*(i+1)/n];
+      const paint=(th.wallPaint&&th.wallPaint(w))||WALLKINDS[w[4]]||WALLKINDS.s;
+      add((a[0]+b[0])/2,(a[1]+b[1])/2,()=>paint(g,thickSeg(a,b,2),a,b,w));}});
+  F.doors.forEach(D=>add(D.cx,D.cy,()=>paintDoor(g,D,P)));
+  if(P.decor)P.decor(add,{g,t,night,FD,F});
+  P.furn.forEach(f=>add(f.c[0],f.c[1]+f.h*.2,()=>drawFurn(g,f)));
+  if(P.decorLate)P.decorLate(add,{g,t,night,FD,F});
+  P.desks.forEach(d=>add((d[0]+d[2])/2,(d[1]+d[3])/2,()=>drawDesk(g,d,night)));
+  // markers
+  P.markers.forEach(m=>add(m.x,m.y+3,()=>drawMarker(g,m,t,opt.near===m.id,opt.done&&opt.done(m.id))));
+  if(av)add(av.x,av.y,()=>drawAvatar(g,av,t));
+  (opt.others||[]).forEach(o=>add(o.x,o.y,()=>drawAvatar(g,o,t)));   // other people (the four-floor screen): same sprite, own jacket colour
+  items.sort((a,b)=>a.d-b.d).forEach(o=>o.f());
+  const px=opt.px||1,labels=[],toScr=(sx,sy)=>[((sx-cam.x)*cam.zf+cam.VW/2)*px,((sy-cam.y)*zy+cam.VH/2)*px];
+  P.markers.forEach(m=>{const c=FS(m.x,m.y,0),q=toScr(c[0],c[1]-31),dn=opt.done&&opt.done(m.id);labels.push({kind:'marker',t:m.name+(dn?' ✓':''),x:q[0],y:q[1],done:dn});});
+  (th.labels||[]).forEach(a=>{const c=FS(a[0],a[1],0),q=toScr(c[0],c[1]-a[2]);labels.push({kind:'marker',t:a[3],x:q[0],y:q[1]});});
+  if(av){const c=FS(av.x,av.y,0),q=toScr(c[0],c[1]-24);labels.push({kind:'player',t:opt.playerName||'You',x:q[0],y:q[1]});}
+  (opt.others||[]).forEach(o=>{const c=FS(o.x,o.y,0),q=toScr(c[0],c[1]-24);labels.push({kind:'other',t:o.name,sub:o.sub,color:o.jacket,x:q[0],y:q[1]});});
+  // warm light pools at night
+  {g.globalCompositeOperation='lighter';g.globalAlpha=.14+night*.3;P.rooms.forEach(r=>{const c=FS((r[2]+r[4])/2,(r[3]+r[5])/2,6),rad=Math.max(r[4]-r[2],r[5]-r[3])*.5;const rg=g.createRadialGradient(c[0],c[1],0,c[0],c[1],rad);rg.addColorStop(0,'rgba(255,210,140,.5)');rg.addColorStop(1,'rgba(255,210,140,0)');g.fillStyle=rg;g.fillRect(c[0]-rad,c[1]-rad,rad*2,rad*2);});g.globalAlpha=1;g.globalCompositeOperation='source-over';}
+  g.setTransform(1,0,0,1,0,0);
+  return labels;
+}
+FD.drawAvatar=drawAvatar;FD.drawMarker=drawMarker;
+FD.attachDraw=F=>{F.drawFloor=(g,cam,t,av,opt)=>drawFloorGeneric(F,g,cam,t,av,opt);F.drawFloor14=F.drawFloor;return F;};
+return drawFloorGeneric;
+})();
+FD.drawFloorGeneric=drawFloorGeneric;
+
+/* ---- reusable furniture types for floors 13 and 2 (registered on the shared painter; floor 14 does not use them) ---- */
+(function(){
+const {FS,mixc,poly,prism,box,panel,thickSeg,chamf,lamp,lb,rot}=FD;
+const seats=f=>{const sp=[];(f.ch||'').replace(/([NSWE])(\d)/g,(m,s,n)=>{sp.push([s,+n]);return m;});return sp;};
+const seatPos=(f,s,k,n)=>{const hw=f.w/2,hh=f.h/2,t=(k+.5)/n;return s==='N'?[-hw+t*f.w,-hh-4.5]:s==='S'?[-hw+t*f.w,hh+4.5]:s==='W'?[-hw-4.5,-hh+t*f.h]:[hw+4.5,-hh+t*f.h];};
+function chairAt(g,f,s,k,n,pal){const p=seatPos(f,s,k,n),u=p[0],v=p[1];
+  lb(g,f,u-3.5,v-3.5,u+3.5,v+3.5,0,pal.seatH||4,pal.seat,pal.seatSide||pal.seat);
+  const bu=s==='W'?u-3.5:s==='E'?u+2.5:u-3.5,bv=s==='N'?v-3.5:s==='S'?v+2.5:v-3.5;
+  lb(g,f,bu,bv,bu+(s==='W'||s==='E'?1:7),bv+(s==='N'||s==='S'?1:7),0,pal.backH||9,pal.back,pal.back);}
+/* a table with chairs on its sides ('ch' of the furniture entry) and, when pal.mon is set, a monitor on its edge in front of every chair */
+function tableFurn(pal){return (g,f)=>{
+  const hw=f.w/2,hh=f.h/2,sp=seats(f),L=(u,v)=>rot(f.c,f.a,u,v);
+  sp.filter(x=>x[0]==='N'||x[0]==='W').forEach(x=>{for(let k=0;k<x[1];k++)chairAt(g,f,x[0],k,x[1],pal);});
+  if(pal.cham)prism(g,chamf([-hw,-hh,hw,hh],pal.cham).map(q=>L(q[0],q[1])),0,pal.h||6,pal.top,pal.side);else lb(g,f,-hw,-hh,hw,hh,0,pal.h||6,pal.top,pal.side);
+  if(pal.legs)pal.legs(g,f);
+  if(pal.mon)sp.forEach(x=>{for(let k=0;k<x[1];k++){const p=seatPos(f,x[0],k,x[1]),s=x[0];let u=p[0],v=p[1];if(s==='N')v=-hh+2;else if(s==='S')v=hh-2;else if(s==='W')u=-hw+2;else u=hw-2;
+    lb(g,f,u-3.5,v-1.2,u+3.5,v+1.2,pal.h||6,5,pal.screen,pal.screenSide||'#11151b');}});
+  sp.filter(x=>x[0]==='S'||x[0]==='E').forEach(x=>{for(let k=0;k<x[1];k++)chairAt(g,f,x[0],k,x[1],pal);});
+  if(pal.extra)pal.extra(g,f);};}
+FD.tableFurn=tableFurn;
+/* floor 13: light-oak desk rows with curved ends, black mesh chairs, dark monitors on arms */
+FD.furnType('oak',tableFurn({top:'#d3bb91',side:'#a98f68',cham:7,seat:'#26282c',seatSide:'#16171a',back:'#1a1b1e',seatH:5,backH:11,mon:true,screen:'#27303c',screenSide:'#0e1116'}));
+/* the dark stone-topped meeting table with beige upholstered chairs */
+FD.furnType('stone',tableFurn({top:'#3b3a3f',side:'#262529',cham:12,h:6.5,seat:'#cdb293',seatSide:'#a88d6f',back:'#cdb293',seatH:5,backH:11,
+  legs:(g,f)=>{const hw=f.w/2;[-hw*.5,hw*.5].forEach(u=>lb(g,f,u-2,-3,u+2,3,0,.4,'#15151a','#15151a'));}}));
+/* a plain light-oak meeting table with black mesh chairs (no monitors) */
+FD.furnType('oakmeet',tableFurn({top:'#d3bb91',side:'#a98f68',cham:4,seat:'#26282c',seatSide:'#16171a',back:'#1a1b1e',seatH:5,backH:11}));
+/* floor 13, by the window: a dark height-adjustable desk with a monitor, and a tall red leather chair on the window side (photos) */
+FD.furnType('windowdesk',(g,f)=>{const hw=f.w/2,hh=f.h/2,pal={seat:'#8f2a2e',seatSide:'#5e1a1d',back:'#8f2a2e',seatH:6,backH:15};
+  chairAt(g,f,'N',0,1,pal);
+  [[-hw+1,-hh+1],[hw-3,-hh+1],[-hw+1,hh-3],[hw-3,hh-3]].forEach(p=>lb(g,f,p[0],p[1],p[0]+2,p[1]+2,0,5.6,'#16171b','#0c0c0e'));
+  lb(g,f,-hw,-hh,hw,hh,5.6,1.5,f.top||'#3a3d43',f.side||'#24262b');   // f.top/f.side: optional own colour (the lone desk on floor 13)
+  lb(g,f,-3.5,-hh+1.2,3.5,-hh+2.4,7.1,5,'#1b2028','#0e1116');lb(g,f,-.8,-hh+1.4,.8,-hh+2.2,7.1,1.5,'#2a2c31','#2a2c31');});
+/* the wall mirror in a wood frame beside the lifts (silver face, seen from above) */
+FD.deskType('mirror',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,12,'#c9ced3','#6b4a36');box(g,d[0]+1,d[1]+1.2,d[2]-1,d[3]-1.2,12,.3,'#e9eef2','#aab2b8');});
+/* a bench: light-oak drawers with a grey cushion */
+FD.deskType('bench',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,7,'#cfae80','#a88a5e');box(g,d[0]+.6,d[1]+.6,d[2]-.6,d[3]-.6,7,2.2,'#80848b','#5d6168');});
+FD.deskType('foosball',(g,d)=>{const w=d[2]-d[0],h=d[3]-d[1],long=w>=h,x0=d[0],y0=d[1],x1=d[2],y1=d[3],Z=8,T=5;   // brighter and taller so it reads on the big screen (owner's note)
+  [[x0+1.5,y0+1.5],[x1-4,y0+1.5],[x0+1.5,y1-4],[x1-4,y1-4]].forEach(p=>box(g,p[0],p[1],p[0]+2.5,p[1]+2.5,0,Z,'#3a3d44','#1e2025'));
+  box(g,x0,y0,x1,y1,Z,T,'#d0a468','#9a7244');box(g,x0+1.4,y0+1.4,x1-1.4,y1-1.4,Z+T,.3,'#3fb35a','#3fb35a');
+  const L=(ax,ay,bx,by)=>{const a=FS(ax,ay,Z+T+.35),b=FS(bx,by,Z+T+.35);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);};
+  g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=.6;g.beginPath();if(long)L((x0+x1)/2,y0+1.6,(x0+x1)/2,y1-1.6);else L(x0+1.6,(y0+y1)/2,x1-1.6,(y0+y1)/2);g.stroke();
+  box(g,(x0+x1)/2-.9,(y0+y1)/2-.9,(x0+x1)/2+.9,(y0+y1)/2+.9,Z+T+.3,1.6,'#ffffff','#d0d0d0');   // the ball
+  for(let i=0;i<4;i++){const col=i%2?'#e8382e':'#2f6ef0',dk=i%2?'#9a1f19':'#1c4396';
+    if(long){const x=x0+(i+.6)*w/4.2+2;box(g,x,y0-4,x+1,y1+4,Z+T+1.6,1,'#e4e7ec','#a3a9b2');[y0+.28*h,y0+.5*h,y0+.72*h].forEach(y=>box(g,x-.8,y-1.1,x+1.8,y+1.1,Z+T,3.6,col,dk));
+      box(g,x-.4,y0-6,x+1.4,y0-4,Z+T+1.2,1.8,'#1b1b1f','#000');box(g,x-.4,y1+4,x+1.4,y1+6,Z+T+1.2,1.8,'#1b1b1f','#000');}
+    else{const y=y0+(i+.6)*h/4.2+2;box(g,x0-4,y,x1+4,y+1,Z+T+1.6,1,'#e4e7ec','#a3a9b2');[x0+.28*w,x0+.5*w,x0+.72*w].forEach(x=>box(g,x-1.1,y-.8,x+1.1,y+1.8,Z+T,3.6,col,dk));
+      box(g,x0-6,y-.4,x0-4,y+1.4,Z+T+1.2,1.8,'#1b1b1f','#000');box(g,x1+4,y-.4,x1+6,y+1.4,Z+T+1.2,1.8,'#1b1b1f','#000');}}});
+/* kitchen cabinets: peach doors with a dark worktop (colour overridable as the 6th element) */
+FD.deskType('kitchenunit',(g,d)=>{const c=d[5]||'#e8b9a3';box(g,d[0],d[1],d[2],d[3],0,9,c,mixc(c,'#000000',.2));box(g,d[0]-.5,d[1]-.5,d[2]+.5,d[3]+.5,9,1.3,'#3d3e43','#26272b');});
+FD.deskType('fridge',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,24,'#1f2125','#131417');box(g,d[2]-1.2,d[1]+3,d[2]-.4,d[3]-3,8,10,'#6d7178','#6d7178');});
+/* a dark-red low cabinet under wooden shelving with framed items (13th floor, east wall) */
+/* the big TV on a rolling stand in the kitchen meeting room: d = [x0,y0,x1,y1], screen faces south (+y) towards the table */
+FD.deskType('bigtv13',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;
+  box(g,cx-9,d[1],cx+9,d[3],0,1.2,'#3a3d42','#202226');[cx-6,cx+6].forEach(x=>box(g,x-.8,cy-.7,x+.8,cy+.7,1.2,9,'#c9ced8','#8a909c'));
+  box(g,d[0],cy-1,d[2],cy+1,10,16,'#0e1014','#06070a');panel(g,[d[0]+.8,cy+1.05],[d[2]-.8,cy+1.05],10.8,25.2,'#141a26');
+  panel(g,[d[0]+1,cy+1.1],[cx,cy+1.1],18,25.2,'rgba(120,150,210,.16)');});
+FD.deskType('shelfwall',(g,d)=>{const x0=d[0],y0=d[1],x1=d[2],y1=d[3];box(g,x0,y0,x1,y1,0,9,'#7d2d2c','#571d1d');
+  box(g,x1-3,y0,x1,y1,9,19,'#7c5b40','#5c4230');for(const z of [15,21,27])box(g,x0+4,y0,x1,y1,z-.8,.8,'#9a7550','#6e5038');
+  for(let i=0;i<4;i++){const y=y0+2+i*(y1-y0-4)/4;box(g,x1-6,y,x1-5,y+4.5,15.4,5,'#efe9dc','#c9c0ad');box(g,x1-6,y+1,x1-5.2,y+3.5,21.4,4,i%2?'#e0c27a':'#efe9dc','#b49a58');}});
+FD.deskType('printcab',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,14,'#a3a5ab','#7e8087');box(g,d[0]+2,d[1]+4,d[2]-2,d[3]-4,14,5,'#eceef0','#b9bcc2');box(g,d[0]+3,d[1]+6,d[2]-3,d[3]-6,19,.6,'#3a3d44','#3a3d44');});
+
+/* ---- floor 2 types: light-oak desks on black A-frame legs, orange conference table, round tables, ribbed reception desk ---- */
+const OAK2={top:'#dcc291',side:'#b99b6c',seat:'#26282c',seatSide:'#16171a',back:'#1a1b1e',seatH:5,backH:11,mon:true,screen:'#27303c',screenSide:'#0e1116',h:6.2};
+const circ=(cx,cy,r,n)=>{const o=[];for(let i=0;i<n;i++){const a=i/n*6.2832;o.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r]);}return o;};
+FD.furnType('oakdesk',tableFurn(Object.assign({},OAK2,{legs:(g,f)=>{const hw=f.w/2,hh=f.h/2;[-hh+2,hh-2].forEach(v=>lb(g,f,-hw+1,v-.5,hw-1,v+.5,0,5.6,'#17181b','#17181b'));}})));
+FD.furnType('conf',tableFurn({top:'#cd7d4e',side:'#9c5933',seat:'#26282c',seatSide:'#16171a',back:'#1a1b1e',seatH:5,backH:11,h:6.4}));
+const roundTable=(pal,r)=>(g,f)=>{const hw=f.w/2,L=(u,v)=>rot(f.c,f.a,u,v),sp=seats(f);
+  sp.filter(x=>x[0]==='N'||x[0]==='W').forEach(x=>{for(let k=0;k<x[1];k++)chairAt(g,f,x[0],k,x[1],pal);});
+  const pts=circ(0,0,hw,14).map(q=>L(q[0],q[1]));lb(g,f,-1.2,-1.2,1.2,1.2,0,pal.h-.4,'#15161a','#15161a');prism(g,pts,pal.h-.4,1,pal.top,pal.side);
+  sp.filter(x=>x[0]==='S'||x[0]==='E').forEach(x=>{for(let k=0;k<x[1];k++)chairAt(g,f,x[0],k,x[1],pal);});};
+FD.furnType('roundtable',roundTable({top:'#f4f2ee',side:'#cfcbc2',h:6.5,seat:'#2f66a8',seatSide:'#1f4a7e',back:'#2f66a8',seatH:4.6,backH:8.5},0));
+/* one L-shaped corner desk (navy, 14th floor finance corner, owner's note): long top bar and a leg, one chair on the leg's west side */
+FD.furnType('lexec',(f=>(g,F)=>{const R=(u,v)=>rot(F.c,F.a,u,v),P=[[-13,-6],[28,-6],[28,27],[14,27],[14,6],[-13,6]];
+  const ch=(u0,v0,u1,v1,z,h,t,s)=>prism(g,[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(q=>R(q[0],q[1])),z,h,t,s);
+  ch(5.5,13,12.5,20,0,6,'#b0302a','#7a1f1c');ch(5.5,13,6.5,20,0,11,'#7a1f1c','#7a1f1c');           // chair
+  prism(g,P.map(q=>R(q[0],q[1])),0,6,'#3a4668','#262f4a');                                        // L top
+  ch(16,12.5,18.5,20.5,6,5,'#8ab8f0','#222a3a');ch(-4,-5,4,-3,6,5,'#8ab8f0','#222a3a');            // two monitors
+})());
+/* a grey column with the bronze-ball floor lamp (champagne drum shade) and a vase of dried flowers in front of it, warm glow (14th floor corner, owner's notes) */
+FD.deskType('goldcol',(g,d)=>{
+  const lx=d[0]-25,ly=d[1]-4,c=FS(lx,ly,14);   // lamp right by the window glass, west of the column (owner's pin)
+  const gl=g.createRadialGradient(c[0],c[1],0,c[0],c[1],30);gl.addColorStop(0,'rgba(255,210,110,.5)');gl.addColorStop(1,'rgba(255,210,110,0)');g.fillStyle=gl;g.fillRect(c[0]-30,c[1]-30,60,60);
+  /* the floor lamp from the owner's photo: five stacked glossy bronze balls and a tall champagne drum shade; a vase of yellow dried flowers beside it */
+  const disc=(x,y,z,r,col)=>{g.fillStyle=col;g.beginPath();for(let k=0;k<=18;k++){const a=k/18*6.2832,q=FS(x+Math.cos(a)*r,y+Math.sin(a)*r,z);k?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}g.fill();};
+  const ball=(x,y,z,r)=>{for(let k=0;k<=6;k++){const u=k/6,zz=z-r+2*r*u,rr=r*Math.sqrt(Math.max(0,1-(2*u-1)**2));disc(x,y,zz,Math.max(.3,rr),mixc('#6e4a22','#c99a55',u));}
+    const h=FS(x-r*.35,y-r*.35,z+r*.45);g.fillStyle='rgba(255,236,190,.8)';g.fillRect(h[0]-.6,h[1]-.6,1.2,1.2);};
+  const vx=lx+4.5,vy=ly-1.5;for(let k=0;k<=7;k++){const u=k/7;disc(vx,vy,u*7,1.6+1.2*Math.sin(u*2.6),mixc('#7d6a4c','#b9a37c',u));}
+  for(let k=0;k<14;k++){const q=FS(vx+((k*37)%7-3)*.6,vy+((k*53)%7-3)*.5,8+((k*29)%6));g.fillStyle=k%3?'#e8c040':'#c99a2a';g.fillRect(q[0]-.7,q[1]-.7,1.4,1.4);}
+  for(let k=0;k<5;k++)ball(lx,ly,2+k*3.4,1.9);
+  for(let k=0;k<=16;k++)disc(lx,ly,17+k*.55,3.6,k===16?'#f6e2c8':'#e2bf98');   // drum shade
+  box(g,d[0],d[1],d[2],d[3],0,26,'#a7adb6','#7d838c');   // the grey column, in front of the lamp
+});
+FD.furnType('redchairs',roundTable({top:'#2a2c31',side:'#15171b',h:6.5,seat:'#c8352c',seatSide:'#8a2018',back:'#c8352c',seatH:4.6,backH:8.5},0));   // small dark table with red chairs (14th floor lounge corner, owner's note)
+FD.furnType('yellowtable',roundTable({top:'#f3e3a0',side:'#cdb872',h:7,seat:'#f0e2b0',seatSide:'#c9b680',back:'#f0e2b0',seatH:4.6,backH:8.5},0));   // light yellow kitchen table with four chairs (floor 2, owner's note)
+FD.furnType('bartable',roundTable({top:'#ece6d8',side:'#bfb8a6',h:11,seat:'#d6bf9c',seatSide:'#b09a78',back:'#d6bf9c',seatH:8,backH:8.6},0));
+/* a desk row (rect, horizontal when wider than tall): oak top on black legs, a monitor per module, chairs on one side */
+function deskRun(g,d,side){const w=d[2]-d[0],h=d[3]-d[1],hor=w>=h,n=Math.max(1,Math.round((hor?w:h)/23.5));
+  const pal=OAK2,sides=side.length>1?side.split(''):[side];   // side: 'N','S','W','E', or 'NS' / 'WE' for chairs on both sides (owner's note, floor 2)
+  const chairs=sd=>{for(let i=0;i<n;i++){const t=(i+.5)/n;
+    if(hor){const cx=d[0]+t*w,cy=sd==='N'?d[1]-4.5:d[3]+4.5;box(g,cx-3.5,cy-3.5,cx+3.5,cy+3.5,0,5,pal.seat,pal.seatSide);box(g,cx-3.5,sd==='N'?cy-3.5:cy+2.5,cx+3.5,sd==='N'?cy-2.5:cy+3.5,0,11,pal.back,pal.back);}
+    else{const cy=d[1]+t*h,cx=sd==='W'?d[0]-4.5:d[2]+4.5;box(g,cx-3.5,cy-3.5,cx+3.5,cy+3.5,0,5,pal.seat,pal.seatSide);box(g,sd==='W'?cx-3.5:cx+2.5,cy-3.5,sd==='W'?cx-2.5:cx+3.5,cy+3.5,0,11,pal.back,pal.back);}}};
+  sides.filter(x=>x==='N'||x==='W').forEach(chairs);   // chairs behind the desk first
+  if(hor)for(let i=0;i<=n;i++){const x=d[0]+1+i*(w-2)/n;box(g,x-.5,d[1]+1,x+.5,d[3]-1,0,5.2,'#17181b','#17181b');}else for(let i=0;i<=n;i++){const y=d[1]+1+i*(h-2)/n;box(g,d[0]+1,y-.5,d[2]-1,y+.5,0,5.2,'#17181b','#17181b');}
+  box(g,d[0],d[1],d[2],d[3],5.2,1.3,pal.top,pal.side);
+  for(let i=0;i<n;i++){const t=(i+.5)/n;
+    if(hor){const cx=d[0]+t*w;box(g,cx-3.5,(d[1]+d[3])/2-1.2,cx+3.5,(d[1]+d[3])/2+1.2,6.5,5,pal.screen,pal.screenSide);}
+    else{const cy=d[1]+t*h;box(g,(d[0]+d[2])/2-1.2,cy-3.5,(d[0]+d[2])/2+1.2,cy+3.5,6.5,5,pal.screen,pal.screenSide);}}
+  sides.filter(x=>x==='S'||x==='E').forEach(chairs);
+}
+FD.deskType('oakrow',(g,d)=>deskRun(g,d,'NS'));   // chairs on both sides of every row (owner's note, like the other floors)
+FD.deskType('oakcol',(g,d)=>deskRun(g,d,'WE'));
+/* the ribbed timber reception desk with a marble top */
+FD.deskType('curvedcounter',(g,d)=>{const x0=d[0],y0=d[1],x1=d[2],y1=d[3],n=Math.round((x1-x0)/3.2);
+  for(let i=0;i<n;i++){const a=x0+i*(x1-x0)/n;box(g,a,y0+1.5,a+(x1-x0)/n,y1,0,10.5,i%2?'#6a523f':'#51402f','#3b2d21');}
+  prism(g,chamf([x0-1,y0,x1+1,y1+1.2],5),10.5,1.6,'#e9e4dc','#b9b2a6');
+  box(g,x0+6,y0+4,x0+11,y0+8,12.1,5,'#17181b','#0b0c0e');box(g,x0+10,y0-6,x0+16,y0-1,0,5,'#26282c','#16171a');box(g,x0+10,y0-6,x0+16,y0-5,0,11,'#1a1b1e','#1a1b1e');});
+FD.deskType('dartboard',(g,d)=>{const cx=(d[0]+d[2])/2;box(g,d[0],d[1],d[2],d[3],0,26,'#f2efe8','#cfcac0');
+  const c=FS(cx,d[3]+.3,17),R=3.1;g.fillStyle='#1a1a1a';g.beginPath();g.ellipse(c[0],c[1],R,R*1.1,0,0,6.283);g.fill();g.fillStyle='#e8478f';g.beginPath();g.ellipse(c[0],c[1],R*.85,R*.95,0,0,6.283);g.fill();g.fillStyle='#f6d6e6';g.beginPath();g.ellipse(c[0],c[1],R*.45,R*.5,0,0,6.283);g.fill();});
+FD.deskType('beanbag',(g,d)=>FD.beanBag(g,d,'#3a3b41','#141518'));
+FD.deskType('armchair',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,5.5,'#8d9199','#6a6e76');box(g,d[0],d[1]-.4,d[2],d[1]+3,5.5,6,'#7a7e86','#5c6068');box(g,d[0],d[1],d[0]+2.4,d[3],5.5,3,'#7a7e86','#5c6068');});
+FD.deskType('beangrey',(g,d)=>FD.beanBag(g,d,'#a7aab0','#5f6268'));   // a grey bean bag (floor 2)
+FD.deskType('beanblue',(g,d)=>FD.beanBag(g,d,'#4f8be6','#1d4a94'));   // a blue bean bag (floor 2, by the PP Box)
+/* a lively tall potted plant: round grey pot, a thin trunk and many overlapping leaf clusters in several greens (13th floor, owner's note) */
+FD.deskType('livelyplant',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2,R=Math.min(d[2]-d[0],d[3]-d[1])/2,S=d[5]||1;   // d[5]: height scale, so the plant stays under a lower ceiling
+
+  const disc=(x,y,z,r,col,sq)=>{g.fillStyle=col;g.beginPath();for(let i=0;i<=16;i++){const a=i/16*6.2832,q=FS(x+Math.cos(a)*r,y+Math.sin(a)*r,z+Math.sin(a*2)*(sq||0));i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}g.fill();};
+  for(let k=0;k<=8;k++)disc(cx,cy,k,R*.62*(1-.12*(1-k/8)),k===8?'#9a9da3':mixc('#5f6268','#8a8d93',k/8));   // grey pot (owner's note)
+  disc(cx,cy,8.05,R*.52,'#5a4030');                                                                        // soil
+  g.strokeStyle='#6b4a2e';g.lineWidth=.9;g.beginPath();[[0,0,30],[-1.5,1,22],[1.8,-1,26]].forEach(t=>{const a=FS(cx,cy,8),b=FS(cx+t[0],cy+t[1],8+(t[2]-8)*S);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);});g.stroke();   // stems
+  const G=['#1f6b33','#2b8a3e','#3aa64c','#4cbf5c','#6fd27a'],L=[];
+  for(let i=0;i<26;i++){const a=i*2.399,rr=R*(.35+.75*((i*37)%11)/11),z=8+(4+((i*53)%19)+(i%3)*1.5)*S;L.push([cx+Math.cos(a)*rr*.8,cy+Math.sin(a)*rr*.8,z,1.8+((i*7)%4)*.55,G[(i*3)%5]]);}
+  L.sort((p,q)=>(p[0]+p[1])-(q[0]+q[1])||p[2]-q[2]).forEach(l=>{disc(l[0],l[1],l[2],l[3],l[4],.6);disc(l[0]-.4,l[1]-.4,l[2]+.5,l[3]*.45,mixc(l[4],'#ffffff',.25));});});
+FD.deskType('tallpart',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,23,'#e6e3dc','#b9b5ab');box(g,d[0]-.3,d[1]-.3,d[2]+.3,d[3]+.3,0,1,'#9a968c','#7a766c');});   // a full-height free-standing partition (14th floor)
+FD.deskType('ppbox',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,16,'#2b5fd9','#1b3f9a');const q=FS(d[2]+.1,(d[1]+d[3])/2,9);g.font='bold 4px sans-serif';g.textAlign='center';g.fillStyle='#ffffff';g.fillText('PP Box',q[0],q[1]);});   // the blue PP Box locker (as in the lobby)
+FD.deskType('colcream',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,28,'#efe6d2','#cdbf9f');box(g,d[0]-.4,d[1]-.4,d[2]+.4,d[3]+.4,0,1.2,'#d9ccb0','#b9aa88');});   // a cream structural column (floor 2)
+FD.deskType('plantgrey',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,d[0],d[1],d[2],d[3],0,6,'#8c9096','#62666c');[[-2,-2,19,'#3f8a4a'],[2,-1,24,'#4d9a55'],[-1,2,21,'#3a7d44'],[2,2,15,'#4d9a55']].forEach(o=>box(g,cx+o[0]-1.6,cy+o[1]-1.6,cx+o[0]+1.6,cy+o[1]+1.6,6,o[2]-6,o[3],'#2a6a35'));});
+})();
+
+/* ===== Floor 14 of the Central Park office: plan data, walking logic and drawing =====
+   Units are pixels of the supplied floor plan image (918 x 790), calibrated by eye. */
+const createFloorFn=(typeof createFloor!=='undefined')?createFloor:require('./floor-engine.js');
+const PLAN14={
+  footprint:[[405,62],[657,62],[657,660],[515,668],[165,700],[323,200],[363,198]],
+  /* [id, name, x0,y0,x1,y1] first match wins in roomAt */
+  rooms:[
+    ['lift1','Elevator 1',587,482,655,536],
+    ['lift2','Elevator 2',588,538,655,587],
+    ['lobby','Elevator lobby',545,482,587,586],
+    ['stairs','Staircase',505,587,657,662],
+    ['1','Reception',470,480,583,583],
+    ['2','Large meeting room',388,545,490,665],
+    ['12','Room 12',467,78,500,118],
+    ['9','Tea room',505,62,657,200],
+    ['8','Open space',505,200,657,305],
+    ['7','Dressing room',580,305,657,350],
+    ['6','Women\u2019s restroom',580,350,657,410],
+    ['5','Men\u2019s restroom',580,410,657,470],
+    ['11','Lounge (11)',372,62,505,157],
+    ['10','Finance department',283,157,473,328]
+  ],
+  /* wall segments [x0,y0,x1,y1,kind]  kind: s solid, g glass, b low bar/counter. Gaps are doors. */
+  walls:[
+    [505,62,505,200,'s'],[505,200,530,200,'s'],[560,200,657,200,'s'],                       // tea room (door at the bottom)
+    [627,212,627,268,'b'],[627,268,612,298,'b'],                     // the bar of the open space
+    [580,305,657,305,'s'],[580,350,657,350,'s'],[580,305,580,316,'s'],[580,341,580,350,'s'], // dressing room: its door (gap y316-341) is in the same wall as the women's and men's doors
+    [580,350,580,365,'s'],[580,390,580,425,'s'],[580,455,580,470,'s'],[580,470,657,470,'s'],[580,410,657,410,'s'], // restrooms
+    [587,482,655,482,'s'],[587,482,587,495,'s'],[587,520,587,537,'s'],[587,537,655,537,'s'], // elevator 1
+    [588,537,588,548,'s'],[588,577,588,587,'s'],[588,587,655,587,'s'],                      // elevator 2
+    [505,587,515,587,'s'],[538,587,588,587,'s'],[505,587,505,660,'s'],                     // staircase room (door gap at the top)
+    [420,545,490,565,'g'],[490,565,490,665,'g'],[420,545,404,592,'g'],[398,612,388,660,'wd'], // large meeting room: glass partition on its north-west side (door gap y592-612), wooden art wall below the door
+    [470,470,502,470,'gt'],[538,470,587,470,'gt'],[587,470,587,482,'gt'],                    // glass wall north of the reception and lobby; the sliding door fills the gap x502-538
+    [452,553,470,478,'rb'],                                                                 // the solid reddish-brown wall behind the reception desk
+    [395,410,438,433,'pw'],[438,433,418,500,'g'],[418,500,409,497.2,'g'],[397,493.7,372,486,'g'],[372,486,395,410,'pw'], // room 4: peach back walls with oval art, glass front
+    [372,157,473,157,'g'],[473,157,473,220,'g'],[473,242,473,247,'g'],[473,247,412,247,'g'],[412,247,390,328,'g'],[390,328,283,328,'g'], // finance (10)
+    [467,78,467,118,'s'],[500,78,500,118,'s'],[467,118,480,118,'s'],[490,118,500,118,'s']  // room 12
+  ],
+  /* [x0,y0,x1,y1,type]  fixed furniture */
+  desks:[
+    [405,372,447,382,'table'],[410,393,440,404,'table'],                                    // tables in the middle (13) (owner confirmed: tables, not partitions)
+    [483,508,513,550,'recep'],[546,486,562,500,'trophy'],[484,580,489,620,'screen'],
+    [578,65,593,112,'k14island'],[565,108,607,122,'k14island'],                              // the granite island (T-shaped, photos)
+    [506,70,520,98,'k14fridge'],[506,98,520,150,'k14run'],/* (pantry cabinet removed: the red-chair table stands in this corner, owner's note) */[521,88,529,96,'k14bin'],   // the kitchen run along the west wall
+    [632,142,646,197,'k14shelf'],                                                           // coffee and oven wall with the framed awards
+    [525,137,537,150,'k14stool'],[541,140,551,150,'k14stool','#26282c'],[573,177,587,188,'k14stool'],[588,177,603,190,'k14stool','#26282c'],[605,178,613,188,'k14stool'],
+    [539,152,551,164,'k14hightable'],[590,164,602,176,'k14hightable'],                       // two tall black tables with the bar stools
+    [506,151,514,197,'k14benchlow'],[516,159,524,167,'k14tableonly'],[516,180,524,188,'k14tableonly'],   /* one continuous red bench without a back along the tea room's west wall, with small black tables in front: the left corner just inside the door (owner's notes) */   // red banquette at the window edge with two small tables,
+    [507,202,522,217,'livelyplant',.62],   /* the tall plant in the open space's north-west corner, as on floor 13 (owner's note) */
+    [553,258,571,276,'bean'],[579,261,597,279,'bean'],[600,204,616,220,'tvdiag'],   /* the open-space TV in the north-east corner, turned diagonally (owner's note) */
+    [403,83,423,105,'arm'],[442,87,463,107,'arm'],[400,130,440,148,'sofa'],
+    [400,451,414,465,'red'],[540,440,548,448,'plant'],[490,300,498,308,'plant'],
+    [612,600,652,640,'steps'],[562,396,580,408,'sink'],[562,410,580,422,'sink'],[471,92,483,105,'sink'],[493,592,503,602,'bigplant'],[477,640,486,649,'bigplant'],[527,197,531,204,'frame'],[559,197,563,204,'frame'],
+    [363,203,371,211,'col'],[317,337,330,350,'col'],[270,475,285,488,'col'],[357,473,371,488,'col'],[215,650,228,663,'goldcol'],[360,650,373,663,'col'],[503,337,515,402,'colcab'],[480,462,500,476,'col']
+  ],
+  /* rotated desks traced from the plan: c centre, w along the desk, h across, a degrees (clockwise), ch chairs per side (N/S along the width, W/E along the height) */
+  furn:[
+    {c:[534,182],w:14,h:14,a:0,ch:'E1S1',t:'redchairs'},   /* the larger black table with red chairs, just inside the tea-room door in front of the bench alcove (owner's photo) */
+    {c:[298,380],w:30,h:38,a:20,ch:'N1S1',t:'exec'},{c:[367,351],w:30,h:30,a:0,ch:'W1E1',t:'exec'},
+    {c:[300,444],w:50,h:34,a:20,ch:'N1S1W1',t:'exec'},{c:[255,523],w:36,h:36,a:15,ch:'N1S1',t:'exec'},{c:[240,578],w:22,h:38,a:15,ch:'W1',t:'exec'},
+    {c:[248,630],w:41,h:33,a:15,ch:'',t:'lexec'},   /* one L-shaped corner desk, not two joined desks (owner's note) */
+    {c:[330,658],w:34,h:16,a:0,ch:'S1',t:'exec'},
+    {c:[332,543],w:100,h:50,a:15,ch:'N2S3'},{c:[313,599],w:100,h:42,a:15,ch:'S3'},
+    {c:[448,291],w:34,h:78,a:0,ch:'W3E3'},
+    {c:[439,188],w:62,h:31,a:0,ch:'N2S2',t:'navy'},{c:[367,230],w:20,h:26,a:0,ch:'W1',t:'navy'},{c:[359,281],w:62,h:31,a:0,ch:'N2S2',t:'navy'},
+    {c:[448,620],w:32,h:88,a:20,ch:'W5E5',t:'board'}
+  ],
+  markers:[
+    {id:'lobby',name:'Elevator lobby',x:566,y:534},
+    {id:'reception',name:'Reception',x:520,y:560},
+    {id:'meeting',name:'Large meeting room',x:448,y:562},
+    {id:'bingbang',name:'Open space',x:560,y:252},
+    {id:'tea',name:'Kitchen / Tea room',x:600,y:150},
+    {id:'finance',name:'Finance department (10)',x:395,y:180},
+    {id:'stairs',name:'Staircase',x:545,y:625}
+  ],
+  spawn:[575,534],
+  grid:{ox:150,oy:50,w:540,h:700},
+  buttons:[{t:'Reception',pt:[520,556]},{t:'Kitchen / Tea room',pt:[575,140]},{t:'Finance office (10)',pt:[400,200]}],
+  doors:[{id:'glass',orient:'h',x0:502,x1:538,y0:470,y1:470,cx:520}]
+};
+const F14=createFloorFn(PLAN14);
+(function(){
+/* ---- floor 14: everything that is specific to this floor (theme, decor), injected into the floor14 closure with lobby-draw.js; also holds the shared FD destructure used by lobby-draw.js ---- */
+const {FS,inv,mixc,poly,prism,box,panel,thickSeg,chamf,wallPt,inNormal,ovalOn,lamp,lb,rot,setShadows}=FD;
+const drawAvatar=(...a)=>FD.drawAvatar(...a),drawMarker=(...a)=>FD.drawMarker(...a);   // lobby-draw.js paints the lobby avatar and markers with the floor painter's
+(function(){
+const P14=PLAN14;
+/* ---- the kitchen / tea room (room 9), from the photos: charcoal cabinets with black-and-gold granite, felt pendant lamps, red leather and red bar stools ---- */
+const CH='#34373c',CHS='#1f2125',GR='#1d1c21',GRS='#111114',GOLD='#9c7f3c',RED='#d9262c',REDS='#8f1a1e';
+const flecks=(g,x0,y0,x1,y1,z,n,s)=>{for(let i=0;i<n;i++){const x=x0+1+((i*37+s)%100)/100*(x1-x0-3),y=y0+1+((i*53+s*3)%100)/100*(y1-y0-3);box(g,x,y,x+.9,y+.4,z,.12,GOLD,GOLD);}};
+/* the long granite island with the bar edge and two orange felt pendants over it (both pieces of the T-shaped island use it) */
+FD.deskType('k14island',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;
+  box(g,d[0],d[1],d[2],d[3],0,9,CH,CHS);box(g,d[0]-1,d[1]-1,d[2]+1,d[3]+1,9,1.4,GR,GRS);flecks(g,d[0]-1,d[1]-1,d[2]+1,d[3]+1,10.4,10,Math.round(d[0]));
+  if(d[2]-d[0]>d[3]-d[1]){lamp(g,cx-12,cy,'#c4502e');lamp(g,cx+12,cy,'#c4502e');}});
+/* tall stainless fridge */
+FD.deskType('k14fridge',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,19,'#c3c7cc','#8c9096');box(g,d[2]-.4,d[1]+1.5,d[2]+.6,d[1]+2.5,10,6,'#4d5157','#4d5157');box(g,d[0],d[1],d[2],d[3],9.4,.3,'#6e7278','#6e7278');});
+/* the worktop run along the west wall: sink with a black faucet, water dispenser, electric kettle, glass-fronted wall cabinets */
+FD.deskType('k14run',(g,d)=>{const x0=d[0],x1=d[2],y0=d[1],y1=d[3];
+  box(g,x0,y0,x1,y1,0,9,CH,CHS);box(g,x0,y0,x1+.8,y1,9,1.2,GR,GRS);flecks(g,x0,y0,x1+.8,y1,10.2,5,y0);
+  box(g,x0+2,y0+30,x1-1.5,y0+43,10.2,.3,'#0c0c0e','#0c0c0e');box(g,x0+2.2,y0+27.5,x0+3.4,y0+28.7,10.2,4.6,'#101012','#101012');
+  box(g,x0+3,y0+4,x0+9.5,y0+11,10.2,9,'#eef0f2','#b8bcc2');box(g,x0+4.2,y0+5.4,x0+8.3,y0+7,13.2,2.2,'#4a8fd0','#4a8fd0');
+  box(g,x0+3.5,y0+16,x0+8.5,y0+21,10.2,5,'#f2f2ee','#c4c4bc');
+  box(g,x0,y0+3,x0+5,y1-3,11.2,3.8,CH,CHS);box(g,x0+4.6,y0+4,x0+5.3,y1-4,11.6,3,'#3d4d5c','#2a3744');});
+/* the tall pantry unit with a glass-fronted upper cabinet and a microwave niche */
+FD.deskType('k14pantry',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,19,CH,CHS);box(g,d[2]-.5,d[1]+3,d[2]+.3,d[3]-3,12,5.4,'#3d4d5c','#24303b');box(g,d[2]-.5,d[1]+3,d[2]+.3,d[1]+16,6.4,3.6,'#0e0e11','#0e0e11');});
+/* the coffee and oven wall by the east side: drawers with a granite top, coffee machine, two stacked ovens, a shelf with framed awards */
+FD.deskType('k14shelf',(g,d)=>{const x0=d[0],x1=d[2],y0=d[1],y1=d[3];
+  box(g,x0,y0,x1,y1,0,12,'#3b4047','#22262b');box(g,x0-.6,y0,x1+.6,y1,12,1.2,GR,GRS);flecks(g,x0,y0,x1,y1,13.1,7,y0);
+  box(g,x0-.2,y0+34,x0+.6,y1-3,2,8,'#0d0f12','#0d0f12');
+  box(g,x0+3,y0+3,x1-3,y0+11,13.2,8,'#eceff1','#b9bdc2');box(g,x0+3,y0+4,x0+4,y0+8,15,3,'#1d2630','#1d2630');
+  box(g,x0+2,y0+15,x1-2,y0+27,13.2,4.2,'#9aa0a8','#5b5f66');box(g,x0+2,y0+15,x1-2,y0+27,17.4,4.2,'#9aa0a8','#5b5f66');
+  box(g,x1-1.6,y0+2,x1,y1-2,18,.7,'#2a2b2f','#17181a');box(g,x1-1.6,y0+2,x1,y1-2,24,.7,'#2a2b2f','#17181a');
+  [[8,'#6a2a3a'],[17,'#d9b56a'],[26,'#2d3b6a'],[35,'#6a2a3a'],[44,'#4a5a4a']].forEach((f,i)=>{box(g,x1-2.2,y0+f[0],x1-.8,y0+f[0]+6,i%2?24.7:18.7,5,f[1],'#14111a');});});
+/* red triangular bar stools (colour from the 6th element: red by default, black for a few) and the tall black tables */
+FD.deskType('k14stool',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2,c=d[5]||RED,cs=d[5]?'#0d0d10':REDS,r=5.6;
+  prism(g,[[cx-r,cy+r*.7],[cx+r,cy+r*.7],[cx,cy-r]],0,.6,c,cs);box(g,cx-.9,cy-.9,cx+.9,cy+.9,.6,6.4,'#8a8d92','#5b5e63');prism(g,[[cx-r,cy+r*.7],[cx+r,cy+r*.7],[cx,cy-r]],7,1.8,c,cs);});
+FD.deskType('k14hightable',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,cx-4.5,cy-4,cx+4.5,cy+4,0,.5,'#27292d','#15161a');box(g,cx-.8,cy-.8,cx+.8,cy+.8,.5,12.5,'#4a4d52','#2c2e33');box(g,d[0],d[1],d[2],d[3],13,.9,'#1b1b1e','#0b0b0d');});
+/* red leather banquette along the window edge, and a small black table with a red chair */
+FD.deskType('k14bench',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,6,RED,REDS);box(g,d[0],d[1],d[2],d[1]+2.4,6,6.5,RED,REDS);const m=(d[0]+d[2])/2;box(g,m-.4,d[1],m+.4,d[3],6,.2,'#5a1014','#5a1014');box(g,m-.4,d[1],m+.4,d[1]+2.4,6.2,6.2,'#5a1014','#5a1014');});
+FD.deskType('k14benchS',(g,d)=>{box(g,d[0],d[3]-2.4,d[2],d[3],6,6.5,RED,REDS);box(g,d[0],d[1],d[2],d[3],0,6,RED,REDS);const m=(d[0]+d[2])/2;box(g,m-.4,d[1],m+.4,d[3],6,.2,'#5a1014','#5a1014');});   // the same banquette, back against a south wall
+FD.deskType('k14benchlow',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,6,RED,REDS);for(let y=d[1]+12;y<d[3]-4;y+=12)box(g,d[0],y-.3,d[2],y+.3,6,.15,'#5a1014','#5a1014');});   // one continuous red bench seat with no back, cushion seams every few feet
+FD.deskType('k14tableonly',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,cx-3.5,cy-2.5,cx+3.5,cy+2.5,0,.5,'#27292d','#15161a');box(g,cx-.7,cy-.7,cx+.7,cy+.7,.5,8,'#4a4d52','#2c2e33');box(g,d[0],d[1],d[2],d[3],8.5,.8,'#1b1b1e','#0b0b0d');});
+FD.deskType('k14smalltable',(g,d)=>{const cx=(d[0]+d[2])/2,cy=(d[1]+d[3])/2;box(g,cx-4,cy-3,cx+4,cy+3,0,.5,'#27292d','#15161a');box(g,cx-.7,cy-.7,cx+.7,cy+.7,.5,8,'#4a4d52','#2c2e33');box(g,d[0],d[1],d[2],d[3],8.5,.8,'#1b1b1e','#0b0b0d');
+  box(g,cx-3.5,d[3]+1,cx+3.5,d[3]+7,0,4,RED,REDS);box(g,cx-3.5,d[3]+5.6,cx+3.5,d[3]+6.8,4,7,RED,REDS);});
+FD.deskType('k14bin',(g,d)=>{box(g,d[0],d[1],d[2],d[3],0,10,'#e9e9e4','#b9b9b2');box(g,d[0]-.5,d[1]-.5,d[2]+.5,d[3]+.5,10,1.4,'#d7d7cf','#a0a098');});
+P14.theme={
+  title:'TECHPACK  GROUP  \u00b7  14TH  FLOOR',subtitle:'MCST and the finance teams of all seven companies',
+  edges:{wall:[6,0],glass:[4,5],rim:[1,2,3]},
+  floorColour:'#a39c90',
+  roomTint:{lobby:'#aaa69e','1':'#aaa69e','2':'#56688a','9':'#4a3a34','8':'#2c3a8a','7':'#bdb6a8','6':'#c9c3b6','5':'#c9c3b6','10':'#5a4a44','11':'#5a4a44','12':'#cfc9bd',lift1:'#b5bcc6',lift2:'#b5bcc6',stairs:'#9b958a'},
+  backdrop:function(g,c){
+    {const xg=y=>165+158*(700-y)/500;                                                     // x of the glazed wall at height y of the plan
+   for(let i=0;i<9;i++){const y=230+i*52,x=xg(y)-26-((i*47)%60),w=26+(i*13)%26,h=46+(i*31)%70;prism(g,[[x-w,y],[x,y],[x,y+36],[x-w,y+36]],0,h,mixc('#161c3a','#080a18',.25),'#0d1128','#242c58');}
+   for(let i=0;i<260;i++){const y=210+(i*41)%520,x=xg(y)-22-((i*67)%190),z=4+(i*29)%88,q=FS(x,y,z);g.fillStyle=i%5?'rgba(255,214,140,.55)':'rgba(190,225,255,.6)';g.fillRect(Math.round(q[0]),Math.round(q[1]),1,1);}}
+  },
+  finish:function(g,c){const FP=c.FP,night=c.night;
+  poly(g,[[395,410],[438,433],[418,500],[372,486]].map(p=>FS(p[0],p[1],.06)),'#d99a74');   // terracotta carpet of the small meeting room
+  g.strokeStyle='rgba(0,0,0,.07)';g.lineWidth=1;g.beginPath();                                // floor boards
+  for(let y=60;y<=700;y+=14){const a=FS(160,y,0),b=FS(660,y,0);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}
+  g.stroke();
+  g.save();g.beginPath();FP.forEach((p,i)=>{const s=FS(p[0],p[1],0);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.clip();
+  const zoneRect=(x0,y0,x1,y1,col)=>poly(g,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].map(p=>FS(p[0],p[1],.07)),col);
+  g.fillStyle='rgba(0,0,0,.035)';                                                        // carpet tiles: every second tile a touch darker
+  for(let ty=0;ty<26;ty++)for(let tx=0;tx<22;tx++){if((tx+ty)%2)continue;const x=170+tx*24,y=60+ty*26;poly(g,[[x,y],[x+24,y],[x+24,y+26],[x,y+26]].map(p=>FS(p[0],p[1],.06)),'rgba(0,0,0,.04)');}
+  zoneRect(470,480,587,587,'#d6d2ca');zoneRect(545,482,587,586,'#cfcbc2');                    // marble in front of the elevators and at the reception
+  g.strokeStyle='rgba(110,118,130,.22)';g.lineWidth=1.2;g.beginPath();
+  for(let k=-6;k<10;k++){const a=FS(470+k*30,480,.08),b=FS(470+k*30+107,587,.08);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);const c=FS(470+k*30+107,480,.08),e=FS(470+k*30,587,.08);g.moveTo(c[0],c[1]);g.lineTo(e[0],e[1]);}
+  g.stroke();
+  g.strokeStyle='rgba(0,0,0,.28)';g.lineWidth=1;g.beginPath();for(let x=508;x<657;x+=6){const a=FS(x,64,.08),b=FS(x,198,.08);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}g.stroke();   // the dark wooden floor of the tea room
+  g.strokeStyle='rgba(255,255,255,.18)';g.beginPath();for(let x=582;x<657;x+=10){const a=FS(x,352,.08),b=FS(x,468,.08);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}for(let y=352;y<468;y+=10){const a=FS(582,y,.08),b=FS(657,y,.08);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}g.stroke();   // toilet tiles
+  g.restore();
+  },
+  wallPaint:function(w){if(w[4]!=='s'&&w[4]!==undefined)return null;
+    if(w[1]===200&&w[3]===200&&w[0]>=505)return (g,T)=>prism(g,T,0,15,'#8a3a34','#1c2f8a','#a85048');
+    if(w[0]>=505&&w[1]<=200&&w[3]<=200)return (g,T)=>prism(g,T,0,15,'#a98a52','#76603a','#c9ad78');   // bronze ribbed wall panels of the kitchen (photos)
+    if(w[0]>=505&&w[1]>=480)return (g,T)=>prism(g,T,0,15,'#c3cbd2','#8d98a3','#6c737c');
+    return null;},
+  labels:[[618,328,14,'Dressing room'],[618,410,14,'WC']]   // owner's notes: rooms 7 (dressing) and 5-6 (restrooms)
+};
+P14.decor=function(add,c){const g=c.g,t=c.t,night=c.night,P=P14;
+  [[520,163],[520,184]].forEach(q=>add(q[0]+.5,q[1]+5,()=>{const cx=q[0],cy=q[1],c0=FS(cx,cy,0);   /* the two faceted red felt pendants with a warm yellow underside, one over each small table (owner's photo) */
+    const gl=g.createRadialGradient(c0[0],c0[1],0,c0[0],c0[1],12);gl.addColorStop(0,'rgba(255,200,110,.28)');gl.addColorStop(1,'rgba(255,200,110,0)');g.fillStyle=gl;g.fillRect(c0[0]-12,c0[1]-12,24,24);
+    const a=FS(cx,cy,25.5),b=FS(cx,cy,30);g.strokeStyle='#2a2420';g.lineWidth=.35;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();
+    prism(g,chamf([cx-4.4,cy-4.4,cx+4.4,cy+4.4],2.4),20.6,.6,'#f2c860','#c89a3a');                 // glowing yellow rim underneath
+    prism(g,chamf([cx-4.6,cy-4.6,cx+4.6,cy+4.6],2.5),21.2,2.1,'#d4646c','#9a2c3c');                 // faceted lower band
+    prism(g,chamf([cx-3,cy-3,cx+3,cy+3],1.5),23.3,1.8,'#e48288','#b4505a');                         // the narrower top facets
+    box(g,cx-.6,cy-.6,cx+.6,cy+.6,25.1,.5,'#1b1b1e','#0b0b0d');}));   // two long felt pendants over the banquette tables, running lengthwise parallel to the island (owner's note)
+  add(580,202.6,()=>{panel(g,[567,202.9],[593,202.9],10.6,15.6,'#ff4fa8');panel(g,[568,203],[592,203],11.4,14.8,'#2a0a22');panel(g,[570,203.1],[586,203.1],12.4,13.2,'#ff8cc8');panel(g,[570,203.1],[579,203.1],13.8,14.3,'#ffe0f0');});   // the pink UNPACK YOUR IDEAS neon sign
+  [['pw',[395,410],[438,433],[418,500]],['pw',[372,486],[395,410],[438,433]]].forEach((q,qi)=>{const a=q[1],b=q[2],n=inNormal(a,b,405,458),L=Math.hypot(b[0]-a[0],b[1]-a[1]);   // the oval wall art of the small meeting room
+    add((a[0]+b[0])/2+.5,(a[1]+b[1])/2+.5,()=>{const O=[[.14,4.2,2.6],[.3,5.6,3.4],[.5,4.6,3],[.68,7,4.4],[.86,5,3.4]];
+      O.forEach(o=>{ovalOn(g,a,b,n,o[0],8,o[1]*48/L*1.2,o[2],'#f4ead8');ovalOn(g,a,b,n,o[0],8,o[1]*48/L,o[2]*.82,'#cdb48c');ovalOn(g,a,b,n,o[0],8,o[1]*48/L*.62,o[2]*.55,'#e9dcc4');ovalOn(g,a,b,n,o[0],8,o[1]*48/L*.42,o[2]*.38,'#bfa078');});});});
+  [[[398,612],[388,660]]].forEach(w=>{const wi=1,a=w[0],b=w[1],n=inNormal(a,b,448,620);   // wooden wall of the large meeting room with its geometric art
+    add((a[0]+b[0])/2+.5,(a[1]+b[1])/2+.5,()=>{const C=['#2f5a60','#4a8a8a','#b9b27a','#2a2f33','#6a8a7a','#d0c9a0','#3a4a4a'];
+      for(let i=0;i<8;i++)for(let j=0;j<3;j++){const u0=.06+i*.11,u1=u0+.1,z0=3.2+j*3.1,z1=z0+2.9,c=C[(i*5+j*3+wi*2)%C.length];
+        const p0=wallPt(a,b,u0,1.7,n),p1=wallPt(a,b,u1,1.7,n);panel(g,p0,p1,z0,z1,c);}
+      const p0=wallPt(a,b,.06,1.8,n),p1=wallPt(a,b,.94,1.8,n);panel(g,p0,p1,6.2,6.5,'#cfc8a8');});});
+  add(446,668,()=>{const A=[165,700],B=[515,668],n=inNormal(A,B,448,620),P=(u,o)=>wallPt(A,B,u,o,n);   // the large presentation screen, on its AV unit, against the south (window) wall of the large meeting room, opposite the entrance wall
+    prism(g,thickSeg(P(.765,5.2),P(.83,5.2),1.3),0,7,'#2b2e35','#1c1e23','#3a3e46');
+    prism(g,thickSeg(P(.732,4.8),P(.863,4.8),.9),7,12,'#16181d','#0b0c0f','#2a2e36');
+    panel(g,P(.737,3.9),P(.858,3.9),7.8,18.2,'#0d0f13');panel(g,P(.77,3.85),P(.82,3.85),12,17.8,'rgba(120,140,190,.11)');});
+  add(492,620,()=>{panel(g,[492.3,572],[492.3,662],2,25,'#7d858f');for(let c=0;c<2;c++)for(let r=0;r<3;r++){const y0=578+c*40,y1=y0+34,z0=4+r*6.8,z1=z0+6;panel(g,[492.6,y0],[492.6,y1],z0,z1,'#2b5fd9');panel(g,[492.7,y0+3],[492.7,y1-3],z0+.8,z1-.8,r%2?'#3fa8ee':'#4fb6f2');panel(g,[492.8,y0+11],[492.8,y1-11],z0+1.6,z1-1.6,'#1e4fc4');}});
+  add(507,626,()=>{panel(g,[507.5,610],[507.5,642],0,19,'#6a7078');panel(g,[507.6,612],[507.6,640],0,18,'#4d5258');panel(g,[507.7,636],[507.7,637.6],8,9.4,'#c9ced8');});
+  add(545,201,()=>box(g,527,197,563,204,19,4,'#7a2f2a','#5a1f1c'));
+  add(625,203,()=>{panel(g,[596,202.8],[650,202.8],8,19,'#1a1f4a');panel(g,[600,202.9],[646,202.9],10,12.6,'#ff4fa8');panel(g,[600,202.9],[630,202.9],14,16.6,'#5ac8ff');panel(g,[632,202.9],[646,202.9],14,16.6,'#ffd24a');});
+};
+P14.decorLate=function(add,c){const g=c.g,t=c.t;
+  add(478,532,()=>person3d(g,478,532,'#eef2f8',false,t));                                  // the receptionist, behind the desk, facing the elevators
+};
+FD.attachDraw(F14);
+})();
+
+/* ---- the Central Park lobby, drawn like floor 14, on the lobby plan's coordinates (inside the same drawing scope) ---- */
+function wtext(g,txt,x,y,z,sz,col,al){const s=FS(x,y,z);g.font='bold '+sz+'px sans-serif';g.textAlign=al||'center';g.fillStyle=col;g.fillText(txt,s[0],s[1]);}
+function circ(cx,cy,r,n,a0){const o=[];for(let i=0;i<n;i++){const a=(a0||0)+i/n*6.2832;o.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r]);}return o;}
+function person3d(g,x,y,jacket,wave,t){
+  const s=FS(x,y,0);g.save();g.translate(Math.round(s[0]),Math.round(s[1]));g.scale(1.4,1.4);
+  const R=(a,b,w,h,c)=>{g.fillStyle=c;g.fillRect(a,b,w,h);};
+  R(-3,-1,7,2,'rgba(20,14,10,.4)');R(-2,-3,2,3,'#1b1b24');R(1,-3,2,3,'#1b1b24');
+  R(-3,-10,6,7,jacket);R(-3,-10,1,7,mixc(jacket,'#000000',.3));
+  if(wave){const up=Math.floor(t/12)%2;R(3,-13-up*2,1,6,'#f0c9a0');R(3,-14-up*2,2,2,'#f0c9a0');R(-4,-9,1,4,'#f0c9a0');}
+  else{R(-4,-9,1,4,'#f0c9a0');R(3,-9,1,4,'#f0c9a0');}
+  R(-2,-14,4,4,'#f0c9a0');R(-2,-15,4,2,'#1a1410');
+  g.restore();
+}
+function glassWall(g,a,b,h,tint){prism(g,thickSeg(a,b,1.6),0,h,'rgba(200,235,245,.5)',tint||'rgba(170,215,232,.4)','#1a1d22');}
+function drawLobby3d(g,cam,t,av,st,opt){
+  setShadows(false);opt=opt||{};const L=LOBBY,P=L.PLAN,px=opt.px||1,el=st.el,TH=3,H=62,WC=['#ece5d6','#cfc6b4','#2a2420'];
+  g.setTransform(1,0,0,1,0,0);g.imageSmoothingEnabled=false;
+  const bgr=g.createRadialGradient(cam.VW/2,cam.VH/2,40,cam.VW/2,cam.VH/2,Math.max(cam.VW,cam.VH)*.7);bgr.addColorStop(0,'#241d19');bgr.addColorStop(1,'#0c0807');g.fillStyle=bgr;g.fillRect(0,0,cam.VW,cam.VH);
+  g.setTransform(cam.zf,0,0,cam.zf,Math.round(cam.VW/2-cam.x*cam.zf),Math.round(cam.VH/2-cam.y*cam.zf));
+  if(opt.under)opt.under(g,FS);   // optional painter under the building (the four-floor screen's 'virtual' grid)
+  const fpoly=(pts,z,col)=>poly(g,pts.map(p=>FS(p[0],p[1],z)),col);
+  prism(g,P.building,-5,5,'#cfcbc3','#8f8c88','#2a2420');
+  fpoly(P.building,0,'#b8b2a6');                                                         // the rest of the ground floor behind the west wall
+  fpoly(P.floor,.05,'#ebe7e1');                                                          // white marble
+  g.save();g.beginPath();P.floor.forEach((p,i)=>{const s=FS(p[0],p[1],.05);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.clip();
+  g.strokeStyle='rgba(110,118,130,.2)';g.lineWidth=1.4;g.beginPath();
+  for(let k=-8;k<=14;k++){const a=FS(100+k*52,0,0),b=FS(100+k*52+400,400,0);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);const c=FS(100+k*52+400,0,0),d=FS(100+k*52,400,0);g.moveTo(c[0],c[1]);g.lineTo(d[0],d[1]);}
+  g.stroke();g.strokeStyle='rgba(120,125,135,.16)';g.lineWidth=1;g.beginPath();
+  for(let i=0;i<80;i++){const x=140+(i*97)%380,y=70+(i*53)%280,a=FS(x,y,0),b=FS(x+14+(i%5)*6,y+9+(i%4)*5,0);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}
+  g.stroke();g.restore();
+  // the dark entrance carpet, running diagonally from the doors to the glass wall
+  fpoly(P.runner,.1,'#3b3e44');
+  g.strokeStyle='rgba(255,255,255,.06)';g.lineWidth=1;g.beginPath();
+  {const r=P.runner,lx=(y)=>r[0][0]+(r[3][0]-r[0][0])*((r[0][1]-y)/(r[0][1]-r[3][1])),rx=(y)=>r[1][0]+(r[2][0]-r[1][0])*((r[1][1]-y)/(r[1][1]-r[2][1]));
+   for(let y=r[0][1]-4;y>r[3][1]+4;y-=7){const a=FS(lx(y)+2,y,.12),b=FS(rx(y)-2,y,.12);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}}
+  g.stroke();
+  fpoly([[138,312],[212,312],[212,355],[138,355]],.08,'#e2ddd4');
+  fpoly([[138,308],[212,308],[212,348],[138,348]],.1,'#3b3e44');                        // the carpet runs on to the elevators
+  // back walls: the west wall behind reception, the short wall at the top, the glazed north-west wall, the solid north-east wall
+  prism(g,thickSeg([135,95],[135,355],TH),0,H,WC[0],WC[1],WC[2]);
+  prism(g,thickSeg([135,95],[240,86],TH),0,H,WC[0],WC[1],WC[2]);prism(g,thickSeg([240,86],[248,66],TH),0,H,WC[0],WC[1],WC[2]);
+  {const a=[248,66],b=[420,127],n=5;for(let i=0;i<n;i++){const u0=i/n,u1=(i+1)/n,p0=[a[0]+(b[0]-a[0])*u0,a[1]+(b[1]-a[1])*u0],p1=[a[0]+(b[0]-a[0])*u1,a[1]+(b[1]-a[1])*u1];
+    panel(g,p0,p1,0,H,'#bfe3f2');panel(g,p0,p1,H*.55,H*.9,'rgba(255,255,255,.18)');g.strokeStyle='#59616e';g.lineWidth=1.2;const s0=FS(p0[0],p0[1],0),s1=FS(p0[0],p0[1],H);g.beginPath();g.moveTo(s0[0],s0[1]);g.lineTo(s1[0],s1[1]);g.stroke();}
+   const T=thickSeg(a,b,TH);prism(g,T,0,3,WC[0],WC[1],WC[2]);prism(g,T,H-3,3,WC[0],WC[1],WC[2]);}
+  {const dr=P.door,m=dr.mid;
+   poly(g,[dr.d0,dr.r0,dr.r1,dr.d1].map(p=>FS(p[0],p[1],.05)),'#bdb7ab');                // the doorway and the step outside
+   [0,1,2].forEach(k=>{const f=k/3,a=[dr.r0[0]+(dr.d0[0]-dr.r0[0])*f*.9,dr.r0[1]+(dr.d0[1]-dr.r0[1])*f*.9],b=[dr.r1[0]+(dr.d1[0]-dr.r1[0])*f*.9,dr.r1[1]+(dr.d1[1]-dr.r1[1])*f*.9];prism(g,thickSeg(a,b,2),0,1+k*1.2,'#cfcac0','#8f8b83','#2a2420');});
+   [0,.5,1].forEach(u=>{const p=[dr.d0[0]+(dr.d1[0]-dr.d0[0])*u,dr.d0[1]+(dr.d1[1]-dr.d0[1])*u];box(g,p[0]-2,p[1]-2,p[0]+2,p[1]+2,0,44,'#15161a','#0c0d10');});
+   const l0=[dr.d0[0]+(m[0]-dr.d0[0])*.08,dr.d0[1]+(m[1]-dr.d0[1])*.08];panel(g,dr.d0,m,0,40,'rgba(190,225,235,.32)');panel(g,m,dr.d1,0,40,'rgba(190,225,235,.32)');
+   prism(g,thickSeg(dr.d0,dr.d1,2),44,4,'#15161a','#0c0d10','#000000');
+   [[.42],[.58]].forEach(h=>{const p=[dr.d0[0]+(dr.d1[0]-dr.d0[0])*h[0],dr.d0[1]+(dr.d1[1]-dr.d0[1])*h[0]];box(g,p[0]-.6,p[1]-.6,p[0]+.6,p[1]+.6,10,16,'#c9ced4','#8a9098');});}
+  prism(g,thickSeg([420,127],[525,172],TH),0,H,WC[0],WC[1],WC[2]);
+  prism(g,thickSeg([525,172],[522,352],TH),0,5,'#e6e2da','#a09d99',WC[2]);
+  prism(g,thickSeg([135,355],[522,355],TH),0,5,'#e6e2da','#a09d99',WC[2]);
+  // west wall: the black fluted panel with the vertical CENTRAL PARK lettering, and the BUSINESS sign
+  panel(g,[135.3,228],[135.3,300],0,58,'#15161a');g.strokeStyle='#2c2e36';g.lineWidth=1;g.beginPath();for(let y=230;y<300;y+=4){const a=FS(135.4,y,0),b=FS(135.4,y,58);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}g.stroke();
+  'CENTRAL PARK'.split('').forEach((c,i)=>{if(c!==' ')wtext(g,c,135.5,262,52-i*3.9,6,'#f2f6ff');});
+  panel(g,[135.3,306],[135.3,313],14,52,'#f2f2f2');'BUSINESS'.split('').forEach((c,i)=>wtext(g,c,135.5,309.5,49-i*4.4,5,'#202226'));
+  // Mont Blanc: gold-lit glass shop with bead-curtain lights
+  const mb=P.montBlanc,sg=P.segafredo;
+  fpoly([[mb[0],mb[1]],[mb[2],mb[1]],[mb[2],mb[3]],[mb[0],mb[3]]],.06,'#efe0a8');
+  g.fillStyle='#fff6c8';for(let i=0;i<70;i++){const x=mb[0]+8+(i*37)%(mb[2]-mb[0]-16),y=mb[1]+8+(i*53)%(mb[3]-mb[1]-16),s=FS(x,y,22+(i%5)*3);g.fillRect(Math.round(s[0]),Math.round(s[1]),1,1);}
+  // Segafredo: dark cafe
+  fpoly([[sg[0],sg[1]],[sg[2],sg[1]],[sg[2],sg[3]],[sg[0],sg[3]]],.06,'#3a2c22');
+  // items in depth order
+  const items=[],add=(x,y,f)=>items.push({d:x+y,f});
+  add(330,300,()=>{glassWall(g,[mb[0]+26,mb[1]],[mb[2],mb[1]],34,'rgba(240,215,130,.35)');glassWall(g,[mb[0],mb[1]+26],[mb[0],mb[3]],34,'rgba(240,215,130,.35)');
+    const cx=mb[0]+26,cy=mb[1]+26,arc=[];for(let i=0;i<=8;i++){const a=Math.PI+i/8*Math.PI/2;arc.push([cx+Math.cos(a)*26,cy+Math.sin(a)*26]);}
+    for(let i=0;i<8;i++){const a=arc[i],b=arc[i+1];poly(g,[FS(a[0],a[1],0),FS(b[0],b[1],0),FS(b[0],b[1],34),FS(a[0],a[1],34)],'rgba(240,215,130,.3)');}
+    g.strokeStyle='#1a1d22';g.lineWidth=1;g.beginPath();arc.forEach((p,i)=>{const s=FS(p[0],p[1],34);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.stroke();});
+  add(330,mb[3],()=>{glassWall(g,[mb[0],mb[3]],[mb[2],mb[3]],34,'rgba(240,215,130,.35)');'MONTBLANC'.split('').forEach((c,i)=>wtext(g,c,mb[0]+34+i*11,mb[3]+2,30,6,'#2a2420'));});
+  add(330,290,()=>{box(g,270,290,300,300,0,7,'#f6f0dc','#c9bf9a');box(g,320,300,350,310,0,7,'#f6f0dc','#c9bf9a');box(g,370,290,400,300,0,7,'#f6f0dc','#c9bf9a');});
+  // Segafredo is two storeys: glass shell 60 high, a mezzanine over its back half (z 30, y up to MZ) reached by a stair along the left glass
+  const SG2=60,MZ=262,MZZ=30;
+  add(470,200,()=>{glassWall(g,[sg[0],sg[1]],[sg[2],sg[1]],SG2,'rgba(40,36,34,.55)');glassWall(g,[sg[0],sg[1]],[sg[0],sg[3]],SG2,'rgba(40,36,34,.55)');
+    panel(g,[sg[0]+.8,sg[1]],[sg[0]+.8,MZ],MZZ-2,MZZ+1,'#2a1d16');panel(g,[sg[0],sg[1]+.8],[sg[2],sg[1]+.8],MZZ-2,MZZ+1,'#2a1d16');});
+  add(470,sg[3],()=>{glassWall(g,[sg[0],sg[3]],[sg[2],sg[3]],SG2,'rgba(40,36,34,.55)');panel(g,[sg[0],sg[3]+.9],[sg[2],sg[3]+.9],MZZ-2,MZZ,'rgba(42,29,22,.0)');'SEGAFREDO'.split('').forEach((c,i)=>wtext(g,c,sg[0]+14+i*8,sg[3]+2,32,6,'#f4f4f4'));
+    const s=FS(sg[0]+60,sg[3]+2,42);g.fillStyle='#f4f4f4';g.beginPath();g.arc(s[0],s[1],5,0,6.283);g.fill();g.fillStyle='#c0302a';g.fillRect(s[0]-3,s[1]-1,6,2);});
+  add(470,214,()=>{box(g,440,200,500,214,0,8,'#5a3a24','#2a1a10');[[445,236],[470,236],[495,236]].forEach(q=>{box(g,q[0],q[1],q[0]+10,q[1]+10,0,6,'#c0302a','#7a1f1c');});});
+  add(470,MZ-6,()=>{   // the mezzanine: slab, its tables and seats, a glass rail on the open edge
+    box(g,sg[0]+1,sg[1]+1,sg[2]-1,MZ,MZZ-2,2,'#4a3628','#2a1d16');
+    [[436,196],[466,196],[496,196],[436,226],[466,226],[496,226]].forEach((q,i)=>{if(i%3===0&&q[1]>220)return;box(g,q[0]+2,q[1]+4,q[0]+12,q[1]+14,MZZ,6,'#f1ece2','#b9b0a0');box(g,q[0],q[1]+16,q[0]+6,q[1]+22,MZZ,4,'#c0302a','#7a1f1c');box(g,q[0]+8,q[1]+16,q[0]+14,q[1]+22,MZZ,4,'#c0302a','#7a1f1c');});
+    prism(g,thickSeg([sg[0]+18,MZ],[sg[2]-1,MZ],1),MZZ,9,'rgba(200,235,245,.55)','rgba(170,215,232,.4)','#1a1d22');
+    for(let k=0;k<=7;k++){const x=sg[0]+18+k*(sg[2]-1-sg[0]-18)/7,a=FS(x,MZ,MZZ),b=FS(x,MZ,MZZ+9);g.strokeStyle='#1a1d22';g.lineWidth=.8;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}});
+  add(440,MZ+40,()=>{   // the stair up to the mezzanine along the left glass: 10 steps from y 330 to the slab edge
+    for(let k=0;k<10;k++){const y1=330-k*7,y0=y1-7;box(g,sg[0]+2,y0,sg[0]+16,y1,0,(k+1)*MZZ/10,'#6a4a34','#3a281c');}
+    prism(g,thickSeg([sg[0]+17,330],[sg[0]+17,MZ],.8),0,MZZ+9,'rgba(200,235,245,.35)','rgba(170,215,232,.3)','#1a1d22');});
+  add(470,282,()=>{[[455,276],[490,276]].forEach(q=>{box(g,q[0],q[1],q[0]+10,q[1]+10,0,6,'#c0302a','#7a1f1c');});});
+  // the SMART STORE sign on the top wall, on the same straight line as the main entrance door
+  add(185,92,()=>{const wy=x=>95-(x-135)*.0857+3.1,s=P.smartSign,a=[s.x0,wy(s.x0)],b=[s.x1,wy(s.x1)];
+    panel(g,a,b,28,46,'#1a1d22');panel(g,[a[0]+.6,a[1]-.05],[b[0]-.6,b[1]-.05],29.2,44.8,'#1f4fd0');
+    const lg=FS(s.x0+7,wy(s.x0+7)-.1,37);g.fillStyle='#ffffff';g.beginPath();g.arc(lg[0],lg[1],5,0,6.283);g.fill();g.fillStyle='#1f4fd0';g.font='bold 8px sans-serif';g.textAlign='center';g.fillText('S',lg[0],lg[1]+3);
+    'SMART STORE'.split('').forEach((c,i)=>{if(c===' ')return;const x=s.x0+17+i*4.6;wtext(g,c,x,wy(x)-.15,34.5,5.4,'#ffffff');});});
+  // the building directory: a flat panel on the top wall between Smart Store and the main door
+  add(230,90,()=>{panel(g,[221,90.8],[239,89.2],4,54,'#b8bcc4');panel(g,[222.2,90.7],[237.8,89.3],5.5,52.5,'#0e1117');
+    wtext(g,'CENTRAL PARK',230,89.9,50,3.6,'#eef4ff');
+    for(let k=0;k<9;k++){const fl=17-k,z=45.5-k*4.7,hi=fl===14||fl===13;wtext(g,String(fl),236,89.4,z,4.6,hi?'#7fe4ff':'#ffffff');
+      const s0=FS(223.5,90.5,z+1),s1=FS(hi?231:229-(k%3)*2,90.1,z+1);g.fillStyle=hi?'#9ad9ff':'#8a93a6';g.fillRect(Math.round(s0[0]),Math.round(s0[1]),Math.max(2,Math.round(s1[0]-s0[0])),1);}});
+  // the two elevators side by side on the south wall, Montblanc side, at the end of the carpet: black frames, glass doors, the call plate between them
+  P.elev.forEach((e,idx)=>add((e.x0+e.x1)/2,358,()=>{
+    const Y=358.4,mid=(e.x0+e.x1)/2,half=(e.x1-e.x0)/2,open=L.carOpen(el,idx),slide=half*open*.96;
+    panel(g,[e.x0,Y-.2],[e.x1,Y-.2],0,50,'#2a2118');if(open>0){panel(g,[e.x0+1,Y-.1],[e.x1-1,Y-.1],1,48,'#7a6040');panel(g,[e.x0+1,Y-.1],[e.x1-1,Y-.1],28,29,'#c9a770');}
+    panel(g,[e.x0,Y],[mid-slide,Y],0,50,'rgba(190,225,235,.34)');panel(g,[mid+slide,Y],[e.x1,Y],0,50,'rgba(190,225,235,.34)');
+    panel(g,[e.x0,Y+.05],[mid-slide,Y+.05],0,1.5,'#9aa0a8');panel(g,[mid+slide,Y+.05],[e.x1,Y+.05],0,1.5,'#9aa0a8');
+    box(g,mid-slide-.5,357.5,mid-slide+.5,358.5,0,50,'#15161a','#0c0d10');box(g,mid+slide-.5,357.5,mid+slide+.5,358.5,0,50,'#15161a','#0c0d10');
+    box(g,e.x0-2,353.5,e.x0+1,358.6,0,52,'#15161a','#0c0d10');box(g,e.x1-1,353.5,e.x1+2,358.6,0,52,'#15161a','#0c0d10');box(g,e.x0-2,353.5,e.x1+2,358.6,50,4,'#15161a','#0c0d10');
+    panel(g,[mid-6,Y+.1],[mid+6,Y+.1],51,53.6,'#0b0c10');wtext(g,'1',mid,Y+.2,51.4,3.6,'#ff3b30');}));
+  add(173,358,()=>{const cx=P.call.x,Y=358.5;panel(g,[cx-2.2,Y],[cx+2.2,Y],16,42,'#cfd4da');
+    const up=FS(cx,Y+.1,35),dn=FS(cx,Y+.1,26);g.fillStyle=el.lit?'#ffb030':'#eef0f3';g.beginPath();g.moveTo(up[0],up[1]-2.4);g.lineTo(up[0]-2.4,up[1]+1.6);g.lineTo(up[0]+2.4,up[1]+1.6);g.closePath();g.fill();
+    g.fillStyle='#b6bbc2';g.beginPath();g.moveTo(dn[0],dn[1]+2.4);g.lineTo(dn[0]-2.4,dn[1]-1.6);g.lineTo(dn[0]+2.4,dn[1]-1.6);g.closePath();g.fill();
+    if(el.lit){g.fillStyle='rgba(255,176,48,.35)';g.beginPath();g.arc(up[0],up[1],5,0,6.283);g.fill();}});
+  add(301,100,()=>{box(g,292,94,310,106,0,16,'#2b5fd9','#1b3f9a');wtext(g,'PP Box',301,106.3,9,4,'#ffffff');});
+  add(318,154,()=>{box(g,316,152,320,156,0,3,'#7a5a2a','#4a3418');[[0,'#e8c14a'],[1,'#f3d46a'],[2,'#e8c14a']].forEach(o=>box(g,314.4+o[0]*.8,150.4+o[0]*.8,321.6-o[0]*.8,157.6-o[0]*.8,3+o[0]*6,6,o[1],'#a98324'));});
+  P.sofas.forEach(s=>add((s[0]+s[2])/2,(s[1]+s[3])/2,()=>{
+    box(g,s[0],s[1],s[2],s[3],0,6,'#7b828c','#4f555e');
+    if(s[4]==='N')box(g,s[0],s[1],s[2],s[1]+5,6,9,'#6b727c','#454b53');else if(s[4]==='W')box(g,s[0],s[1],s[0]+5,s[3],6,9,'#6b727c','#454b53');else box(g,s[2]-5,s[1],s[2],s[3],6,9,'#6b727c','#454b53');
+    box(g,s[0]+(s[4]==='W'?5:1),s[1]+(s[4]==='N'?5:1),s[2]-(s[4]==='E'?5:1),s[3]-1,6,1.4,'#8a919b','#8a919b');}));
+  // reception: the staff behind the cream desk with the gold trim; the bronze lettering on its front
+  const dk=P.desk,dm=P.door.mid;
+  P.staff.forEach((s,i)=>add(s[0],s[1],()=>person3d(g,s[0],s[1],['#3a7bd5','#2a2e38','#3a7bd5'][i],i===1&&st.greet>0,t)));
+  add((dk[0]+dk[2])/2,(dk[1]+dk[3])/2+14,()=>{box(g,dk[0],dk[1],dk[2],dk[3],0,11,'#9c9690','#f3ead2');box(g,dk[0]-1,dk[1]-1,dk[2]+1,dk[3]+1,11,1.6,'#b9b2a8','#8c867e');
+    panel(g,[dk[2]+.3,dk[1]],[dk[2]+.3,dk[3]],1.2,2.6,'#d9a640');
+    'RECEPTION'.split('').forEach((c,i)=>wtext(g,c,dk[2]+.5,dk[1]+14+i*5.4,6.2,5,'#8a6a30'));});
+  if(av)add(av.x,av.y,()=>drawAvatar(g,av,t));
+  (opt.others||[]).forEach(o=>add(o.x,o.y,()=>drawAvatar(g,o,t)));
+  items.sort((a,b)=>a.d-b.d).forEach(o=>o.f());
+  // guide rings: the call button spot, and the open elevator door
+  {const guide=(x,y,col)=>{const c=FS(x,y,0),p=1+.12*Math.sin(t/12);g.fillStyle=col.replace('A','.25');g.strokeStyle=col.replace('A','1');g.lineWidth=1.4;g.beginPath();g.ellipse(c[0],c[1],12*p,6*p,0,0,6.283);g.fill();g.stroke();};
+    if(el.phase==='idle')guide(P.call.stand[0],P.call.stand[1],'rgba(255,217,102,A)');else if(el.phase==='open'||el.phase==='opening'){const e=P.elev[el.car];guide(e.stand[0],e.stand[1]+8,'rgba(107,224,138,A)');}}
+  // the hanging cube-grid LED chandeliers
+  [[190,255,50,46],[255,170,52,50],[345,235,48,40],[215,335,46,36],[390,170,52,40]].forEach(c=>{
+    const s=c[3],x0=c[0]-s/2,y0=c[1]-s/2,z0=c[2];g.strokeStyle='rgba(185,196,208,.75)';g.lineWidth=.8;g.beginPath();
+    for(let k=0;k<2;k++)for(let i=0;i<2;i++){const a=FS(x0+i*s,y0,z0+k*s*.8),b=FS(x0+i*s,y0+s,z0+k*s*.8);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);const c2=FS(x0,y0+i*s,z0+k*s*.8),d=FS(x0+s,y0+i*s,z0+k*s*.8);g.moveTo(c2[0],c2[1]);g.lineTo(d[0],d[1]);}
+    for(let i=0;i<2;i++)for(let j=0;j<2;j++){const a=FS(x0+i*s,y0+j*s,z0),b=FS(x0+i*s,y0+j*s,z0+s*.8);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}
+    g.stroke();g.fillStyle='#ffffff';
+    for(let i=0;i<=4;i++)for(let j=0;j<=4;j++)for(let k=0;k<=3;k++){const q=FS(x0+i*s/4,y0+j*s/4,z0+k*s*.8/3);g.fillRect(Math.round(q[0]),Math.round(q[1]),1,1);}
+    g.globalAlpha=.18;const m=FS(c[0],c[1],z0+s*.4);g.beginPath();g.arc(m[0],m[1],s*.55,0,6.283);g.fillStyle='#fff6d0';g.fill();g.globalAlpha=1;});
+  g.setTransform(1,0,0,1,0,0);
+  const toScr=(x,y,z)=>{const s=FS(x,y,z);return [((s[0]-cam.x)*cam.zf+cam.VW/2)*px,((s[1]-cam.y)*cam.zf+cam.VH/2)*px];};
+  const labels=[];
+  [[P.call.x,P.call.y,62,'Elevators'],[374,160,18,'Sofas'],[(dk[0]+dk[2])/2,dk[1],24,'Reception'],[P.door.mid[0],P.door.mid[1],52,'Main entrance'],[301,94,22,'PP Box'],[330,mb[3],40,'Mont Blanc'],[470,sg[3],40,'Segafredo'],[250,100,30,'Carpet to the glass wall']].forEach(a=>{if(a[3]==='Carpet to the glass wall')return;const q=toScr(a[0],a[1],a[2]);labels.push({kind:'marker',t:a[3],x:q[0],y:q[1]});});
+  if(av){const q=toScr(av.x,av.y,24);labels.push({kind:'player',t:opt.playerName||'You',x:q[0],y:q[1]});}
+  (opt.others||[]).forEach(o=>{const q=toScr(o.x,o.y,24);labels.push({kind:'other',t:o.name,sub:o.sub,color:o.jacket,x:q[0],y:q[1]});});
+  if(st.greet>0){const q=toScr(P.staff[1][0],P.staff[1][1],30);labels.push({kind:'speech',t:'Good morning!',x:q[0],y:q[1]});}
+  if(st.reply>0&&av){const q=toScr(av.x,av.y,46);labels.push({kind:'speech',t:st.replyText,x:q[0],y:q[1]});}
+  return labels;
+}
+F14.drawLobby3d=drawLobby3d;
+
+})();
+
+
+/* ===== Floor 13 of the Central Park office (TechPack): plan data =====
+   Units are pixels of 13th floor/updated_13th_floor_plan.png (595 x 537, the plan with the owner's labels; same drawing as 13th_floor_plan.jpg), the same scale as floor 14 (a desk row is 34 x 78 there too).
+   The scribbled-out block on the plan's left (x < 192, y < 343) is another tenant's space: it is outside the footprint.
+   The lifts are the two cars at the bottom left (x 107-195, y 423-480); you arrive in the marble lift lobby above them and enter the office through the glass entrance door on its north wall (x 201-246, y 343).
+   Walls [x0,y0,x1,y1,kind]: s solid grey panel, g black-framed glass, wd brown wood veneer, pw/rb/b as on 14.
+   desks [x0,y0,x1,y1,type]; furn {c,w,h,a,ch,t}: rotated tables with chairs (ch 'N1S2W1E3' = chairs per side). */
+const createFloorFn13=(typeof createFloor!=='undefined')?createFloor:require('./floor-engine.js');
+const PLAN13={
+  footprint:[[192,122],[438,198],[438,228],[556,266],[556,480],[42,480],[42,350],[108,350],[108,343],[192,343]],
+  rooms:[
+    ['hall','Lift lobby',108,343,195,423],
+    ['liftA','Lift A',107,424,150,480,'closed'],['liftB','Lift B',151,424,195,480,'closed'],   /* the two lift cars: closed, not reachable on foot */
+    ['corr','Entrance corridor',195,343,297,397],
+    ['side','Side room',46,350,106,480],
+    ['wc5','Restroom 5',212,397,246,480],
+    ['wc6','Restroom 6',247,397,296,480],
+    ['wc7','Restroom 7',311,447,334,480],
+    ['dress','Dressing room',298,343,334,480],
+    ['mr1','Meeting room 1',335,397,386,480],
+    ['mr2','Meeting room 2',387,397,436,480],
+    ['kitchen','Kitchen and meeting room',437,350,556,480],
+    ['open','Open office',42,122,556,480]
+  ],
+  walls:[
+    /* the two lifts: front wall with the doors, divider, and the wall to the restrooms (plan); the mirror hangs on the hall side of the last one */
+    [106,423,195,423,'s'],[150,423,150,480,'s'],[195,392,195,480,'s'],
+    /* the side room (unlabelled on the plan): grey walls, one doorway on the east wall (y 361-381, plan) */
+    [106,350,106,361,'s'],[106,381,106,480,'s'],
+    /* the entrance corridor: its north wall carries the glass entrance door (x 201-246); the logo wall closes its east end (x 297) */
+    [192,343,201,343,'s'],[246,343,297,343,'s'],[297,343,297,480,'s'],
+    /* restrooms 5 and 6 (grey panel walls, one door each on the corridor side, added) */
+    [195,397,221,397,'s'],[239,397,262,397,'s'],[280,397,297,397,'s'],[211,397,211,480,'s'],[246.5,397,246.5,480,'s'],
+    /* the dressing room: door on its north wall (added), restroom 7 in its south-east corner (the circled 7 and the door leaf on the plan) */
+    [297,343,306,343,'s'],[330,343,334,343,'s'],[334,343,334,480,'s'],
+    [311,447,313,447,'s'],[331,447,334,447,'s'],[311,447,311,480,'s'],
+    /* meeting rooms 1 and 2: glass fronts with a door each (photo), grey dividers */
+    [334,397,370,397,'g'],[386.5,397,402,397,'g'],[424,397,436,397,'g'],[386.5,397,386.5,480,'s'],[436,397,436,480,'g'],
+    /* kitchen and meeting room: closed on the north (plan line y 350), glass on the west with a doorway at the top (y 350-384) */
+    [437,350,556,350,'wd'],[436,384,436,397,'g']
+  ],
+  desks:[
+    /* (the printer cabinet here was replaced by a lone desk with one chair, owner's note: see furn) */
+    /* (the wooden shelving unit with the red cabinet in the east corner was removed: not in the office, owner's note) */
+    [494,381,522,388,'bigtv13'],                     /* the big TV on a stand facing the kitchen meeting table (owner's note) */
+    [193,124,208,139,'livelyplant',.62],                    /* the tall plant in the north-west corner of the open office (owner's note) */
+    [322,184,334,196,'col'],                         /* the free-standing structural column in the open office, between the window desks (owner's note; same as the floor-14 columns) */
+    [196,398,210,479,'col'],                         /* the narrow duct strip between the lifts and restroom 5 (plan) */
+    [184,392,191,423,'mirror'],                      /* the framed mirror beside lift B (plan: "Mirror") */
+    [474,357,532,369,'kitchenunit'],                 /* the long counter (plan) */
+    [439,466,486,479,'kitchenunit'],[502,466,530,479,'kitchenunit'],[486,466,502,479,'fridge'],[546,437,556,465,'kitchenunit'],
+    [345,356,367,391,'foosball'],                    /* the foosball table, the box labelled "Foosball" on the plan (x 347-370, nudged 2.5 west so meeting room 1's door is reachable), in front of the meeting rooms (photo) */
+    [299,400,309,474,'bench']                        /* the cross-hatched unit on the plan: light-oak bench with a grey cushion under the coat rail of the dressing room (photo) */
+  ],
+  furn:[
+    /* five curved-end desk rows with three chairs each side (plan) */
+    {c:[217,235],w:28,h:80,a:0,ch:'W3E3',t:'oak'},{c:[278,245],w:28,h:80,a:0,ch:'W3E3',t:'oak'},{c:[343,265],w:28,h:80,a:0,ch:'W3E3',t:'oak'},
+    {c:[403,285],w:28,h:80,a:0,ch:'W3E3',t:'oak'},{c:[472,308],w:28,h:80,a:0,ch:'W3E3',t:'oak'},
+    {c:[519,313],w:44,h:20,a:-90,ch:'',t:'windowdesk',top:'#5a4636',side:'#3a2c22',lone:1},   /* the lone desk by the east wall: like the window desks, a bit bigger, in a warm walnut tone (owner's notes) */
+    /* four dark standing desks with red chairs along the glazed edge, a tan glass partition between the second and third (photos) */
+    {c:[233,160],w:38,h:18,a:17,ch:'N1',t:'windowdesk'},{c:[295,180],w:38,h:18,a:17,ch:'N1',t:'windowdesk'},{c:[362,201],w:38,h:18,a:17,ch:'N1',t:'windowdesk'},{c:[424,220],w:38,h:18,a:17,ch:'N1',t:'windowdesk'},
+    /* the dark stone table of the meeting room with its chairs (plan: about ten) */
+    {c:[500,426],w:65,h:28,a:0,ch:'N3S3W1E1',t:'stone'},
+    /* meeting rooms 1 and 2: a table with chairs on its long sides (plan) */
+    {c:[360,442],w:24,h:14,a:0,ch:'N2S2',t:'oakmeet'},{c:[411,442],w:24,h:14,a:0,ch:'N2S2',t:'oakmeet'}
+  ],
+  markers:[
+    {id:'hall',name:'Lift lobby',x:150,y:396},
+    {id:'entrance',name:'Entrance door',x:223,y:362},
+    {id:'open',name:'Open office',x:300,y:332},
+    {id:'foosball',name:'Foosball',x:384,y:372},
+    {id:'mr1',name:'Meeting room 1',x:360,y:458},
+    {id:'mr2',name:'Meeting room 2',x:411,y:458},
+    {id:'dress',name:'Dressing room',x:320,y:372},
+    {id:'kitchen',name:'Kitchen and meeting room',x:505,y:458},
+    {id:'wc',name:'Restrooms 5, 6, 7',x:270,y:455}
+  ],
+  spawn:[150,392],
+  doors:[
+    {id:'entrance',orient:'h',x0:201,x1:246,y0:343,y1:343},
+    {id:'side',orient:'v',x0:106,x1:106,y0:361,y1:381,style:'solid'},
+    {id:'wc5',orient:'h',x0:221,x1:239,y0:397,y1:397,style:'solid'},{id:'wc6',orient:'h',x0:262,x1:280,y0:397,y1:397,style:'solid'},
+    {id:'dress',orient:'h',x0:306,x1:330,y0:343,y1:343,style:'solid'},{id:'wc7',orient:'h',x0:313,x1:331,y0:447,y1:447,style:'solid'},
+    {id:'mr1',orient:'h',x0:370,x1:386,y0:397,y1:397},{id:'mr2',orient:'h',x0:402,x1:424,y0:397,y1:397}
+  ],
+  buttons:[{t:'Lift lobby',pt:[150,396]},{t:'Open office',pt:[300,332]},{t:'Foosball',pt:[384,372]},{t:'Meeting room 1',pt:[360,418]},{t:'Meeting room 2',pt:[411,418]},{t:'Dressing room',pt:[320,372]},{t:'Kitchen and meeting room',pt:[505,458]},{t:'Restrooms 5, 6, 7',pt:[270,455]}]
+};
+const F13=createFloorFn13(PLAN13);
+
+
+/* ---- floor 13: theme (grey carpet, brown wood veneer, marble lobby) and decor, from the 16 photos ---- */
+(function(){
+const {FS,mixc,poly,prism,box,panel,thickSeg,chamf,wallPt,inNormal,ovalOn,lamp,lb,rot}=FD;
+const P13=PLAN13,MARBLE=[[108,343,195,423],[195,343,297,397]];
+const line=(g,x0,y0,x1,y1,z)=>{const a=FS(x0,y0,z),b=FS(x1,y1,z);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);};
+const txt=(g,s,x,y,z,sz,col)=>{const q=FS(x,y,z);g.font='bold '+sz+'px sans-serif';g.textAlign='center';g.fillStyle=col;g.fillText(s,q[0],q[1]);};
+P13.theme={
+  title:'TECHPACK  SOFTWARE  GROUP  \u00b7  13TH  FLOOR',subtitle:'Open office, kitchen and meeting rooms',
+  edges:{wall:[9,8,7,5,2],glass:[0,1],rim:[3,4,6]},
+  fit:{c:[300,375],w:680,h:420},
+  wallc:['#a9a9ad','#86878c','#2a2c30'],rim:['#d8d6d2','#8e8d8c','#2a2c30'],
+  floorColour:'#8e8b89',clipTints:true,
+  /* floor tones: marble lobby, dark kitchen floor, pale restroom tile, light tile of the coat room */
+  roomTint:{hall:'#e4e1db',corr:'#e4e1db',liftA:'#6a6158',liftB:'#6a6158',kitchen:'#605a56',wc5:'#d9d0bf',wc6:'#d9d0bf',wc7:'#d9d0bf',dress:'#bdbab4'},
+  wallPaint:function(w){if(w[4]==='s')return (g,T)=>prism(g,T,0,15,'#9fa1a6','#7d7f85','#55575c');return null;},
+  finish:function(g,c){const FP=c.FP;
+    g.save();g.beginPath();FP.forEach((p,i)=>{const s=FS(p[0],p[1],0);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.clip();
+    // grey carpet tile: a diagonal weave, every second tile a touch darker
+    g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=1;g.beginPath();for(let k=-480;k<700;k+=5){line(g,k+120,122,k+120-358,480,.06);}g.stroke();
+    g.strokeStyle='rgba(0,0,0,.05)';g.beginPath();for(let k=0;k<1000;k+=5){line(g,k-300,122,k-300+358,480,.06);}g.stroke();
+    for(let ty=0;ty<16;ty++)for(let tx=0;tx<25;tx++){if((tx+ty)%2)continue;const x=42+tx*24,y=122+ty*24;poly(g,[[x,y],[x+24,y],[x+24,y+24],[x,y+24]].map(p=>FS(p[0],p[1],.06)),'rgba(0,0,0,.035)');}
+    // the wood-slat ceiling over the hall shows as faint slat shadows on the carpet
+    g.strokeStyle='rgba(60,40,20,.10)';g.lineWidth=1.4;g.beginPath();for(let x=215;x<520;x+=7)line(g,x,196+(x-215)*.1,x,300+(x-215)*.1,.08);g.stroke();
+    // marble: the lift lobby and the entrance corridor (large pale tiles with grey veining), laid over the carpet weave
+    MARBLE.forEach(R=>{poly(g,[[R[0],R[1]],[R[2],R[1]],[R[2],R[3]],[R[0],R[3]]].map(p=>FS(p[0],p[1],.07)),'#e4e1db');
+      g.strokeStyle='rgba(120,116,110,.35)';g.lineWidth=1.1;g.beginPath();for(let x=R[0];x<=R[2];x+=23.5)line(g,x,R[1],x,R[3],.08);for(let y=R[1];y<=R[3];y+=23)line(g,R[0],y,R[2],y,.08);g.stroke();
+      g.strokeStyle='rgba(150,146,140,.32)';g.beginPath();for(let k=0;k<12;k++){const x=R[0]+(k*37)%(R[2]-R[0]-30),y=R[1]+(k*53)%(R[3]-R[1]-22);line(g,x,y,x+30,y+22,.09);}g.stroke();});
+    // restroom tiles and the kitchen floor lines
+    g.strokeStyle='rgba(110,100,86,.30)';g.beginPath();[[212,397,246,480],[247,397,296,480],[311,447,334,480]].forEach(r=>{for(let x=r[0];x<=r[2];x+=8)line(g,x,r[1],x,r[3],.08);for(let y=r[1];y<=r[3];y+=8)line(g,r[0],y,r[2],y,.08);});g.stroke();
+    g.restore();},
+  labels:[]
+};
+function plank(g,a,b,u0,u1,z0,z1,col){panel(g,wallPt(a,b,u0,0,[0,0]),wallPt(a,b,u1,0,[0,0]),z0,z1,col);}
+P13.decor=function(add,c){const g=c.g,night=c.night;
+  /* the wall unit along the slanted north-east wall, as in the owner's photo: wood-veneer wall, a long low dark-red cabinet with the printer and boxes on top,
+     a dark glass-fronted cabinet above its left half, and two thin floating shelves with framed awards above its right half */
+  {const W0=[438,228],W1=[540,261],L=Math.hypot(W1[0]-W0[0],W1[1]-W0[1]),d=[(W1[0]-W0[0])/L,(W1[1]-W0[1])/L],n=[-d[1],d[0]],
+     at=(t,o)=>[W0[0]+d[0]*t+n[0]*o,W0[1]+d[1]*t+n[1]*o],seg=(t0,t1,o,w)=>thickSeg(at(t0,o),at(t1,o),w),G=L*.45;
+   add((W0[0]+W1[0])/2+n[0]*7,(W0[1]+W1[1])/2+n[1]*7,()=>{
+     prism(g,seg(1,L-1,1,.7),0,40,'#8a6446','#6e4e36','#2a1d14');                                                  // wood-veneer wall panel
+     g.strokeStyle='rgba(60,38,24,.45)';g.lineWidth=.6;g.beginPath();for(let t=4;t<L-1;t+=4.5){const p=at(t,1.75),a=FS(p[0],p[1],0),b=FS(p[0],p[1],40);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}g.stroke();
+     prism(g,seg(2,L-2,5,3.8),0,9,'#6a2a26','#4e1c1a','#1e0f0d');                                                  // low dark-red cabinet
+     for(let k=1;k<6;k++){const t=2+k*(L-4)/6,p=at(t,8.9),a=FS(p[0],p[1],1),b=FS(p[0],p[1],8.5);g.strokeStyle='#2e1210';g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+     prism(g,seg(3,G,4,3),21,17,'#2b2a2c','rgba(40,38,40,.88)','#111');                                           // dark glass-fronted upper cabinet
+     for(let k=1;k<4;k++){const t=3+k*(G-3)/4,p=at(t,7.1),a=FS(p[0],p[1],21),b=FS(p[0],p[1],38);g.strokeStyle='#0d0d0e';g.lineWidth=.8;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+     [22,29].forEach(z=>prism(g,seg(G+3,L-6,3.2,2.2),z,.9,'#6b2c22','#4e1e18','#1e0f0d'));                         // two floating shelves
+     [[G+8,22.9,5,6,'#1d1d22'],[G+15,22.9,3.5,4.5,'#f0ede6'],[G+21,22.9,3.5,4.5,'#f0ede6'],[G+28,22.9,3,3.6,'#2c4a8a'],[G+10,29.9,4,5.5,'#1d1d22'],[G+17,29.9,4.5,6.5,'#1d1d22'],[G+24,29.9,3.5,5,'#1d1d22']]
+       .forEach(f=>prism(g,seg(f[0],f[0]+f[2],2.6,.5),f[1],f[3],f[4],mixc(f[4],'#000000',.3),'#111'));             // framed awards
+     prism(g,seg(G+4,G+14,5,3.2),9,4.5,'#f2f2ee','#c9c9c2','#333');                                               // printer
+     prism(g,seg(G-6,G-2,5,2),9,6,'#1f3f8a','#132a5e','#111');prism(g,seg(G+18,G+23,5,2.4),9,6.5,'#2b5fb0','#1c4280','#111');   // boxes
+     for(let k=0;k<6;k++)prism(g,seg(G+28+k*2.6,G+30+k*2.6,4.6,1.4),9,4,['#f0ede6','#7fb2e0','#f0ede6','#e9d9a8','#f0ede6','#7fb2e0'][k],'#9a978f','#333');   // small cards
+   });}
+  /* the two lifts: bronze mirrored doors on the cab side of the front wall (y 423, the lobby side faces away from the camera) */
+  [[117,140],[161,185]].forEach((d,k)=>add((d[0]+d[1])/2,426.2,()=>{const y=425.2,m=(d[0]+d[1])/2;
+    panel(g,[d[0]-1.2,y],[d[1]+1.2,y],0,14.6,'#5a3a28');
+    panel(g,[d[0],y+.1],[m-.15,y+.1],0,13.6,'#a9744d');panel(g,[m+.15,y+.1],[d[1],y+.1],0,13.6,'#a9744d');
+    panel(g,[d[0]+1.5,y+.2],[d[0]+4,y+.2],1,12.6,'#cf9a70');panel(g,[m+1.5,y+.2],[m+4,y+.2],1,12.6,'#cf9a70');
+    box(g,m-5.5,y-.4,m-3.5,y+.6,3,2,'#d8d4cc','#9a9690');}));
+  /* the glass entrance door (x 201-246): frosted film with the two company logos, a grey mat and the face-scan panel on the wall to its left */
+  add(224,343.6,()=>{const o=((c.F.doors.find(d=>d.id==='entrance')||{}).open)||0,al=(.84*(1-Math.min(1,o))).toFixed(2),y=342.5;
+    [[201-18*o,223.5-18*o],[223.5+18*o,246+18*o]].forEach(l=>panel(g,[l[0]+1,y],[l[1]-1,y],6.5,15,'rgba(238,242,246,'+al+')'));
+    if(o<.4){txt(g,'EM',212,y,10.4,4.2,'#6b7f9a');txt(g,'POWER INTEL',233,y,10.4,2.5,'#6b7f9a');}
+    box(g,206,346.5,241,352.5,0,.35,'#64666b','#4d4f54');});
+  add(196,346,()=>{box(g,194.6,345.2,198,346.6,6,7,'#1d1f24','#0f1013');box(g,195,345.1,197.6,346.2,9,3,'#2f6ab0','#1f4a80');});
+  /* the logo wall: the 3D TechPack mark beside the entrance door (plan: "TechPack Logo" at the corridor's end wall; drawn on the wall face the camera sees) */
+  if(FD.getView()===1)add(294,420,()=>{const x=295.6;   /* seen from the lift side: the logo sits on the corridor's end wall itself (x 297, west face), as in the office (owner's note) */
+    poly(g,[FS(x,352,7),FS(x,352,15),FS(x,361,11)],'#2f56c7');poly(g,[FS(x,353.8,8.5),FS(x,353.8,13.5),FS(x,358.4,11)],'#e8ecf6');
+    txt(g,'TechPack',x,374,10.4,5.8,'#eceef4');txt(g,'SOFTWARE GROUP',x,374,7.8,2.4,'#b8bcc8');});
+  else add(296,346,()=>{const y=345.2;      /* depth key past the last wall piece of this run, so the logo is not painted over */
+    poly(g,[FS(251,y,6.5),FS(251,y,13.5),FS(259,y,10)],'#2f56c7');poly(g,[FS(252.6,y,7.8),FS(252.6,y,12.2),FS(256.6,y,10)],'#e8ecf6');
+    txt(g,'TechPack',275,y,9.4,5.6,'#eceef4');txt(g,'SOFTWARE GROUP',275,y,7.2,2.2,'#b8bcc8');});
+  /* roller blinds along the glazed north-east edge */
+  {const A=[192,122],B=[438,198],n=9;for(let i=0;i<n;i++){const u0=i/n+.012,u1=(i+1)/n-.012,p0=[A[0]+(B[0]-A[0])*u0,A[1]+(B[1]-A[1])*u0],p1=[A[0]+(B[0]-A[0])*u1,A[1]+(B[1]-A[1])*u1],m=(p0[0]+p1[0])/2,my=(p0[1]+p1[1])/2;
+    add(m+1,my+1,()=>{panel(g,p0,p1,16+((i*5)%7),27.2,mixc('#d9d4c9','#4a5266',night*.6));panel(g,p0,p1,16+((i*5)%7),16.8+((i*5)%7),'#b8b3a8');});}}
+  /* the tall tan glass partition standing at the window between the second and third window desks (photos) */
+  add(331,168,()=>{const p0=[322,163.4],p1=[335.5,167.6];
+    panel(g,p0,p1,0,27.4,mixc('#cdb88e','#3a3a46',night*.5));panel(g,[p0[0]+1.2,p0[1]+.4],[p1[0]-1.2,p1[1]-.4],1,26.4,mixc('#dcc9a1','#4a4a56',night*.5));
+    panel(g,[p0[0]+3.5,p0[1]+1.1],[p0[0]+4.4,p0[1]+1.4],4,26,'rgba(255,248,230,.45)');});
+  /* the foosball area: the dressing room's east wall in wood veneer with a grid of framed pictures, the blue board beside the table (photo) */
+  add(337,370,()=>{const x=336.2;panel(g,[x,346],[x,395],0,15,'#6b4a36');for(let i=0;i<12;i++)panel(g,[x+.05,346+i*4.2],[x+.05,346+i*4.2+.35],0,15,'#58392a');
+    [[348,356,8.5,12.5],[358,366,8.5,12.5],[368,376,8.5,12.5],[348,356,3.5,7.5],[358,366,3.5,7.5],[368,376,3.5,7.5]].forEach((f,i)=>{panel(g,[x+.1,f[0]],[x+.1,f[1]],f[2],f[3],'#ece8e2');panel(g,[x+.2,f[0]+.8],[x+.2,f[1]-.8],f[2]+.7,f[3]-.7,i%2?'#6a8a9a':'#b5a58a');});
+    panel(g,[x+.1,380],[x+.1,394],1.5,11.5,'#2f55b4');panel(g,[x+.2,381],[x+.2,393],2.5,10.5,'#3b66cc');});
+  /* the dressing room: a rail of winter coats over the bench (photo) */
+  add(299.4,437,()=>{const x=299.4,C=['#1f2430','#3a3d44','#6b6e75','#dcd7cb','#1b1b1f','#454a56'];panel(g,[x,401],[x,473],14.2,14.7,'#2a2c30');
+    for(let i=0;i<12;i++)panel(g,[x+.1,402+i*5.9],[x+.1,402+i*5.9+5],8.6+(i%3)*.5,14.1,C[i%C.length]);});
+  /* the exit sign on the kitchen's wood wall (photo 1) */
+  add(452,352,()=>{panel(g,[446,351.7],[458,351.7],16.5,19.8,'#2bb04a');txt(g,'EXIT',452,351.7,17.3,2.8,'#ffffff');});
+  /* a pink plush toy on one desk (photo) */
+  add(336,252,()=>{box(g,334,249,339,254,6,3.4,'#f2a2c4','#d67aa0');box(g,334.6,248.2,336.2,249.4,9.3,1.4,'#f2a2c4','#d67aa0');});
+};
+FD.attachDraw(F13);
+})();
+
+/* ===== Floor 2 of the Central Park office (TechPack): plan data =====
+   The plan (2nd floor/2nd_floor_plan.jpg, 1600 x 969, a schematic) is traced in ITS OWN pixels below and converted with K = 0.46,
+   so that one desk module (51 px) is about 23.5 units, the size of a floor-14 desk. Coordinates in the helper calls are plan pixels.
+   Lifts and the reception are at the north-west: the two lifts are on the west wall beside the north-west corner (owner's correction), the reception desk faces them. */
+const createFloorFn2=(typeof createFloor!=='undefined')?createFloor:require('./floor-engine.js');
+const K2=.46,X2=px=>+(60+(px-440)*K2).toFixed(1),Y2=py=>+(60+(py-103)*K2).toFixed(1);
+const pt2=(x,y)=>[X2(x),Y2(y)],rc2=(x0,y0,x1,y1)=>[X2(x0),Y2(y0),X2(x1),Y2(y1)];
+const wl2=(x0,y0,x1,y1,k)=>[X2(x0),Y2(y0),X2(x1),Y2(y1),k];
+const ds2=(x0,y0,x1,y1,t)=>[X2(x0),Y2(y0),X2(x1),Y2(y1),t];
+const fu2=(cx,cy,w,h,a,ch,t)=>({c:pt2(cx,cy),w:+(w*K2).toFixed(1),h:+(h*K2).toFixed(1),a:a,ch:ch,t:t});
+const dr2=(id,o,x0,y0,x1,y1,style)=>{const d={id:id,orient:o,x0:X2(x0),y0:Y2(y0),x1:X2(x1),y1:Y2(y1)};if(style)d.style=style;return d;};
+const PLAN2={
+  /* rectangle on the west, north and south sides; the east edge slants like the plan's (1162,103) to (1028,870) */
+  footprint:[pt2(440,103),pt2(1162,103),pt2(1028,870),pt2(440,870)],
+  rooms:[
+    ['dressing','Dressing room'].concat(rc2(666,103,746,215)),
+    ['meet1','Meeting room 1'].concat(rc2(1040,145,1150,255)),
+    ['meet2','Meeting room 2'].concat(rc2(1022,255,1135,350)),
+    ['conf','Conference room'].concat(rc2(667,292,952,436)),
+    ['kitchen','Kitchen'].concat(rc2(746,103,1155,215)),
+    ['wc','WC'].concat(rc2(681,730,1052,870)),
+    ['reception','Reception and lifts'].concat(rc2(440,103,666,312)),
+    ['open','Open office'].concat(rc2(440,103,1162,870))
+  ],
+  walls:[
+    /* reception: a solid wall towards the office, no door (owner's correction); the reception opens to the east, between the dressing room and the conference room */
+    wl2(440,312,667,312,'s'),   /* moved back from y 340 to leave more room before the first desk row (owner's note) */
+    /* dressing room: solid; door gap y 130-190 on its west wall */
+    wl2(666,103,666,130,'s'),wl2(666,190,666,215,'s'),wl2(666,215,746,215,'s'),wl2(746,103,746,215,'s'),
+    /* kitchen: black-framed glass south wall with a door gap (775-835, owner's note) and a glass east wall; the plan's small room above meeting room 1 is part of it (its west wall would be all door) */
+    wl2(746,215,775,215,'g'),wl2(835,215,1044,215,'g'),wl2(1044,145,1044,215,'g'),wl2(1044,145,1155,145,'s'),
+    /* meeting rooms 1 and 2: glass, door gaps on the west walls (the plan's slight slant is straightened) */
+    wl2(1022,255,1135,255,'g'),wl2(1022,255,1022,275,'g'),wl2(1022,325,1022,350,'g'),wl2(1022,350,1125,350,'g'),
+    /* conference room: the plan's rounded outline as straight glass chords, its north wall moved down to y 292 to widen the passage from the reception (owner's note); the door is on the east side, towards meeting rooms 1 and 2 (y 312-362, as the owner described) */
+    wl2(667,292,947,292,'g'),wl2(947,292,952,303,'g'),wl2(952,303,948,312,'g'),wl2(948,362,938,380,'g'),wl2(938,380,892,433,'g'),wl2(892,433,745,433,'g'),wl2(745,433,698,408,'g'),wl2(698,408,668,345,'g'),wl2(668,345,667,292,'g'),
+    /* WC: solid walls, door gap on the north wall (935-995) */
+    wl2(868,730,935,730,'s'),wl2(995,730,1050,730,'s'),wl2(868,730,868,805,'s'),wl2(681,805,868,805,'s'),wl2(681,805,681,870,'s')
+  ],
+  desks:[
+    ds2(470,372,622,405,'oakrow'),ds2(470,460,622,477,'oakrow'),ds2(470,532,622,565,'oakrow'),ds2(470,620,622,653,'oakrow'),   /* first row moved up towards the bean bags and the rows evenly spaced (owner's note) */
+    ds2(470,708,571,741,'oakrow'),ds2(569,795,671,828,'oakrow'),
+    ds2(752,577,787,730,'oakcol'),ds2(839,527,872,730,'oakcol'),
+    ds2(462,324,496,358,'beangrey'),ds2(566,326,600,360,'beangrey'),   /* two grey bean bags below the reception wall, west end (owner's notes) */
+    ds2(711,494,731,514,'colcream'),ds2(948,506,968,526,'colcream'),   /* two structural columns, cream/beige (owner's note; were drawn as plants) */
+    ds2(994,686,1008,700,'plantgrey'),ds2(444,764,470,796,'ppbox'),ds2(496,806,530,840,'beanblue'),   /* owner's notes: the PP Box on the west wall near the south-west corner, a bean bag where a plant was drawn */
+    ds2(550,235,600,285,'curvedcounter'),                 /* the ribbed timber reception desk with a marble top (photos 6, 7) */
+    ds2(858,112,878,132,'colcream'),   /* the cream column in the kitchen (owner's note) */
+    ds2(748,128,770,210,'kitchenunit'),ds2(748,105,770,126,'fridge'),   /* kitchen cabinets and the fridge along the WEST wall, against the dressing room (owner's note) */
+    ds2(728,632,740,644,'dartboard'),                     /* the pink dartboard on its white pillar, beside the bean bag (photo 2: no plan position; placed in the open office west of the middle desk columns) */
+    ds2(690,650,708,668,'beanbag'),                       /* the black bean bag (photo 2) */
+    ds2(696,516,712,532,'armchair')                       /* a grey armchair by the plant (photo 1) */
+  ],
+  furn:[
+    /* the two slanted desks on the east (plan) */
+    fu2(1020,443,35,164,22,'W3E3','oakdesk'),fu2(980,620,35,125,40,'W2E2','oakdesk'),   /* chairs on both sides (owner's note) */
+    /* the long orange conference table with three chairs on each side (plan) and the two loose chairs below the room */
+    fu2(811,345,153,18,0,'N3S3','conf'),
+    /* meeting rooms 1 and 2: a round white table with blue shell chairs (photos 8, 9) */
+    fu2(1095,200,34,34,0,'N1S1W1E1','roundtable'),fu2(1078,302,34,34,0,'N1S1W1E1','roundtable'),
+    /* kitchen: two bar tables with stools (photos 3, 4) */
+    fu2(868,180,30,30,0,'N1S1W1E1','yellowtable'),   /* the light yellow table with four chairs in front of the kitchen column (owner's note) */
+    fu2(960,170,26,26,0,'N1S1','bartable'),fu2(1010,170,26,26,0,'N1S1','bartable')
+  ],
+  markers:[
+    {id:'reception',name:'Reception and lifts',x:X2(515),y:Y2(250)},
+    {id:'dressing',name:'Dressing room',x:X2(706),y:Y2(165)},
+    {id:'kitchen',name:'Kitchen',x:X2(820),y:Y2(185)},
+    {id:'meet1',name:'Meeting room 1',x:X2(1065),y:Y2(235)},
+    {id:'meet2',name:'Meeting room 2',x:X2(1060),y:Y2(330)},
+    {id:'conf',name:'Conference room',x:X2(810),y:Y2(405)},
+    {id:'open',name:'Open office',x:X2(700),y:Y2(560)},
+    {id:'wc',name:'WC',x:X2(960),y:Y2(800)}
+  ],
+  spawn:pt2(500,165),
+  doors:[
+    dr2('dressing','v',666,130,666,190,'solid'),
+    dr2('kitchen','h',775,215,835,215),   /* the kitchen door, near its west end (owner's note) */
+    dr2('meet1','v',1040,217,1040,253),dr2('meet2','v',1022,275,1022,325),
+    dr2('conf','v',948,312,948,362),
+    dr2('wc','h',935,730,995,730,'solid')
+  ],
+  buttons:[{t:'Reception and lifts',pt:pt2(515,250)},{t:'Open office',pt:pt2(700,560)},{t:'Kitchen',pt:pt2(820,185)},{t:'Meeting rooms',pt:pt2(1065,235)},{t:'Conference room',pt:pt2(810,405)}]
+};
+const F2=createFloorFn2(PLAN2);
+
+
+/* ---- floor 2: theme (pale blond plank floor, cream walls, black steel) and decor, from the 10 photos ---- */
+(function(){
+const {FS,mixc,poly,prism,box,panel,thickSeg,chamf,wallPt,inNormal,ovalOn,lamp,lb,rot}=FD;
+const P2=PLAN2,X=X2,Y=Y2,K=K2;
+const line=(g,x0,y0,x1,y1,z)=>{const a=FS(x0,y0,z),b=FS(x1,y1,z);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);};
+const txt=(g,s,x,y,z,sz,col)=>{const q=FS(x,y,z);g.font='bold '+sz+'px sans-serif';g.textAlign='center';g.fillStyle=col;g.fillText(s,q[0],q[1]);};
+P2.theme={
+  title:'TECHPACK  GROUP  \u00b7  2ND  FLOOR',subtitle:'Reception, open office, kitchen and meeting rooms',
+  edges:{wall:[0,3],rim:[1,2]},
+  wallc:['#ece6d8','#cfc7b6','#7a7262'],rim:['#ece7dc','#bdb6a6','#6e6656'],
+  floorColour:'#d3c5a7',clipTints:true,
+  fit:{c:[225,240],w:560,h:420},
+  roomTint:{reception:'#d9ccb0',kitchen:'#cdbe9f',wc:'#cfd2d4',dressing:'#d9ccb0',conf:'#d3c5a7'},
+  wallPaint:function(w){if(w[4]==='s')return (g,T)=>prism(g,T,0,15,'#f0ebde','#d8d0bd','#9a917e');return null;},
+  finish:function(g,c){const FP=c.FP;
+    g.save();g.beginPath();FP.forEach((p,i)=>{const s=FS(p[0],p[1],0);i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]);});g.closePath();g.clip();
+    // washed-oak planks: long boards running north-south with staggered joints
+    g.strokeStyle='rgba(90,70,40,.13)';g.lineWidth=1;g.beginPath();for(let x=60;x<400;x+=4.6)line(g,x,60,x,415,.06);
+    for(let x=60,i=0;x<400;x+=4.6,i++)for(let y=60+((i*37)%53);y<415;y+=53){const a=FS(x,y,.06),b=FS(x+4.6,y,.06);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);}
+    g.stroke();
+    // the grey welcome mat in front of the lifts, a dark mat at the dressing-room door
+    poly(g,[[X(444),Y(118)],[X(482),Y(118)],[X(482),Y(214)],[X(444),Y(214)]].map(p=>FS(p[0],p[1],.08)),'#4a4a4e');
+    poly(g,[[X(612),Y(186)],[X(650),Y(186)],[X(650),Y(206)],[X(612),Y(206)]].map(p=>FS(p[0],p[1],.08)),'#55565a');
+    g.restore();},
+  labels:[[67.8,371.4,20,'PP Box']]   // plan units (X2/Y2 of plan px 457, 780)
+};
+P2.decor=function(add,c){const g=c.g,night=c.night;
+  /* reception: the two bronze-framed lift doors on the WEST wall next to the north-west corner (as the owner described), the face-scan panel beside them */
+  add(X(441),Y(165),()=>{const x=X(440)+1.6;panel(g,[x,Y(108)],[x,Y(222)],0,24,'#e9e3d4');
+    [[112,162],[170,220]].forEach(d=>{const a=Y(d[0]),b=Y(d[1]);panel(g,[x+.1,a-1],[x+.1,b+1],0,22,'#6f4f35');panel(g,[x+.2,a+.5],[x+.2,b-.5],.8,21,'#a98a62');panel(g,[x+.3,a+1],[x+.3,(a+b)/2-.3],1.2,20.4,'#c4ac86');panel(g,[x+.3,(a+b)/2+.3],[x+.3,b-1],1.2,20.4,'#b39a74');
+      box(g,x-.4,(a+b)/2-1.6,x+1.4,(a+b)/2+1.6,22.6,1.4,'#c9322a','#7c1e19');});
+    box(g,x-.2,Y(230),x+1.6,Y(236),7,10,'#202228','#101114');panel(g,[x+1.7,Y(231)],[x+1.7,Y(235)],9,15,'#3f7fd0');
+});
+  /* the wall TV on the conference room's west wall, facing the table, on a wood backing panel (owner's note) */
+  add(X(668)+1.5,Y(345),()=>{const x=X(667.6)+1.3;panel(g,[x,Y(296)],[x,Y(343)],2,22,'#8a6446');panel(g,[x+.15,Y(302)],[x+.15,Y(337)],8,19.5,'#0d0f13');panel(g,[x+.2,Y(304)],[x+.2,Y(319)],13,19,'rgba(120,150,210,.16)');});
+  /* the dartboard on the east face of the cream column in the open office (owner's note) */
+  add(X(731)+.3,Y(514)+.3,()=>{const x=X(731)+.15,cy=Y(504),cz=19,ring=(r,col)=>{g.fillStyle=col;g.beginPath();for(let i=0;i<=24;i++){const t=i/24*6.2832,q=FS(x,cy+Math.cos(t)*r,cz+Math.sin(t)*r);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);}g.fill();};
+    ring(3.6,'#1b1b1d');ring(3.1,'#e9dcc0');ring(2.7,'#c8352c');ring(2.2,'#e9dcc0');ring(1.6,'#2a8a4a');ring(1.1,'#1b1b1d');ring(.45,'#c8352c');});
+  /* the emergency exit on the north wall: a closed white door with a push bar, the green EXIT sign above it (owner's note) */
+  add(X(537),Y(104),()=>{const y=Y(103)+1.6;panel(g,[X(513),y],[X(561),y],0,22.5,'#b9b6ae');panel(g,[X(515),y+.1],[X(559),y+.1],.3,21.6,'#f4f3ee');
+    panel(g,[X(536.6),y+.15],[X(537.4),y+.15],.3,21.6,'#cfccc4');panel(g,[X(519),y+.2],[X(555),y+.2],9.6,10.6,'#9a9ea6');
+    panel(g,[X(522),y+.3],[X(552),y+.3],24,27,'#2bb04a');txt(g,'EXIT',X(537),y+.3,24.9,3,'#ffffff');});
+  /* the TechPack mark on the office side of the reception's solid south wall */
+  add(X(553),Y(313),()=>{const y=Y(312)+1.6;for(let i=0;i<4;i++)txt(g,'TechPack',X(470+i*52),y,9,2.8,'rgba(60,60,70,.6)');});
+  /* the dressing room: a grey door with the hanger sign (on its reception-side wall), and a plain wall inside */
+  add(X(706),Y(104),()=>{const y=Y(103)+1.6;panel(g,[X(670),y],[X(742),y],0,16,'#efe9dc');});
+  /* the kitchen: white lace pendant lamps over the bar tables, a wood-panelled wall behind the cabinets (photos 3, 4) */
+  [[960,170],[1010,170]].forEach(p=>add(X(p[0]),Y(p[1])+1,()=>{prism(g,[[X(p[0])-5,Y(p[1])-5],[X(p[0])+5,Y(p[1])-5],[X(p[0])+5,Y(p[1])+5],[X(p[0])-5,Y(p[1])+5]],22,3,'rgba(246,244,238,.85)','rgba(220,216,206,.8)');}));
+  add(X(747),Y(160),()=>{const x=X(746)+1.6;panel(g,[x,Y(106)],[x,Y(212)],10,24,'#b8996e');for(let i=0;i<9;i++)panel(g,[x+.1,Y(106+i*12.5)],[x+.1,Y(106+i*12.5)+.35],10,24,'#9d7e55');});   // wood panel behind the cabinets, on the west wall
+  /* meeting rooms 1 and 2: a wall TV on a wood panel and a perforated white pendant over the round table (photos 8, 9) */
+  add(X(1095),Y(146),()=>{const y=Y(145)+1.6;panel(g,[X(1062),y],[X(1128),y],2,18,'#b8996e');panel(g,[X(1080),y+.1],[X(1112),y+.1],7.5,15.5,'#0d0f13');});
+  add(X(1075),Y(256),()=>{const y=Y(255)+1.8;panel(g,[X(1050),y],[X(1100),y],2,18,'#b8996e');panel(g,[X(1062),y+.1],[X(1090),y+.1],7.5,15.5,'#0d0f13');});
+  [[1095,200],[1078,302]].forEach(p=>add(X(p[0]),Y(p[1])+1,()=>prism(g,chamf([X(p[0])-6,Y(p[1])-6,X(p[0])+6,Y(p[1])+6],3),22,3,'rgba(248,246,242,.9)','rgba(222,218,208,.85)')));
+  /* long linear pendant lights over the desk groups (photos 0, 2) */
+  P2.desks.filter(d=>d[4]==='oakrow'||d[4]==='oakcol').forEach(d=>{const hor=d[2]-d[0]>=d[3]-d[1];add((d[0]+d[2])/2,(d[1]+d[3])/2+.1,()=>hor?box(g,d[0]+3,(d[1]+d[3])/2-.6,d[2]-3,(d[1]+d[3])/2+.6,24,1,'#f3f1ea','#c9c6bc'):box(g,(d[0]+d[2])/2-.6,d[1]+3,(d[0]+d[2])/2+.6,d[3]-3,24,1,'#f3f1ea','#c9c6bc'));});
+  /* the blue felt panel on the west wall of the open office (photo 1) */
+  add(61,Y(590),()=>{panel(g,[60.6,Y(560)],[60.6,Y(610)],5,20,'#3868b8');panel(g,[60.7,Y(563)],[60.7,Y(607)],6,19,'#4378cf');});
+};
+FD.attachDraw(F2);
+})();
+
+/* Keeps a server-sent-events stream alive. A browser only retries by itself after a network drop;
+   after an error answer (502/503/429) it closes the stream for good, so we open a new one with a growing wait. */
+function keepStream(mk, o){
+  o=o||{};
+  const set=o.set||setTimeout,st={es:null,tries:0};
+  function open(){
+    const es=st.es=mk();
+    es.onopen=function(){st.tries=0;if(o.up)o.up();};
+    es.onerror=function(){
+      if(o.down)o.down();
+      if(es.readyState!==2||st.es!==es)return;
+      try{es.close();}catch(e){/* already closed */}
+      set(open,Math.min(15000,1000*Math.pow(2,st.tries++)));
+    };
+  }
+  open();return st;
+}
+
+
+window.WORLD_LOOK="virtual";
+/* ===== Four-floor big screen: Lobby, 2nd, 13th and 14th floor drawn side by side, live =====
+   Layout: four equal quarters; the 2nd, 13th and 14th floor plans are each framed tightly to their own outline (view, in screen units, with the same small margin), so each fills its quarter the same way; the 14th floor (long and low) is also stretched 1.3x vertically (sy) to fill the height.
+   People come from the server (/api/world/events) or, with ?demo=1 (or when opened as a plain file), from eight simulated employees.
+   Every quarter has its own canvas and is drawn by the same floor painter the game uses. Keys: F = full screen. */
+(function(){
+const Q=new URLSearchParams(location.search),DEMO=Q.has('demo')||location.protocol==='file:',NIGHT=Q.has('night')?1:0;
+const COLORS={AA:'#e8a13a',EM:'#3a7bd5',eSchool:'#8e5bd0',MCST:'#d9262c',TPG:'#2fa66a',TPI:'#16a5b8',VH:'#d46aa8'};
+const dark=h=>{const n=parseInt(h.slice(1),16),f=v=>Math.max(0,Math.round(v*.72)).toString(16).padStart(2,'0');return '#'+f(n>>16&255)+f(n>>8&255)+f(n&255);};
+const DEFS=[{id:1,title:'LOBBY',zoom:1.28,dy:0},{id:2,title:'2ND FLOOR',F:F2,zoom:1,dy:0,view:{x:-8,y:152,w:580,h:320}},{id:13,title:'13TH FLOOR',F:F13,zoom:1,dy:0,view:{x:-59,y:249,w:615,h:360}},{id:14,title:'14TH FLOOR',F:F14,zoom:1,dy:0,view:{x:24,y:335,w:950,h:415},sy:1.3}];   // zoom/dy: how closely each plan is framed in its quarter (dy in screen units)   // reading order: Lobby, 2nd / 13th, 14th
+/* Render resolution: each quarter is drawn at the screen's real pixel density (devicePixelRatio, so browser zoom (Ctrl +) and Windows display scaling stay sharp), not at half resolution.
+   A quarter is never given more than about 8 million device pixels (a full 4K screen), to keep the event machine responsive.
+   ?scale=N overrides it (0.5..3), e.g. ?scale=1 on a slow event machine with a 4K screen. */
+const SCALE_Q=parseFloat(Q.get('scale'));
+const rscale=()=>SCALE_Q>=.5&&SCALE_Q<=3?SCALE_Q:Math.max(2,window.devicePixelRatio||1);   // at least 2x: the dense 13th and 14th floors are drawn small, so they are supersampled and the browser smooths them down (owner's note: sharper 13th/14th)
+const MAXPIX=8.3e6;
+/* Look: 'virtual' (?look=virtual, or baked in by world-assemble.js --look=virtual) fills more of the screen and dresses each quarter
+   as a holographic model: dark blue space, a glowing isometric grid under each floor, cyan frames and a live HUD. Default look stays as it was. */
+const LOOK=(Q.get('look')||window.WORLD_LOOK||'classic').toLowerCase(),VR=LOOK==='virtual';
+if(VR){document.body.classList.add('virtual');
+  DEFS[0].zoom=1.3;DEFS[1].view={x:-8,y:150,w:560,h:300};DEFS[2].view={x:-59,y:246,w:595,h:340};DEFS[3].view={x:24,y:333,w:915,h:390};}
+function vgrid(g,FS,F){   // glowing isometric floor grid around the building, in plan units, drawn under it
+  const S=40,N=34,cx=F?F.c[0]:400,cy=F?F.c[1]:400,x0=Math.round((cx-S*N/2)/S)*S,y0=Math.round((cy-S*N/2)/S)*S,x1=x0+S*N,y1=y0+S*N,z=-6;
+  const tf=g.getTransform(),zf=Math.hypot(tf.a,tf.b)||1;
+  g.save();g.setTransform(1,0,0,1,0,0);const W=g.canvas.width,H=g.canvas.height;
+  const bg=g.createRadialGradient(W/2,H*.55,10,W/2,H*.55,Math.max(W,H)*.75);bg.addColorStop(0,'#0f2742');bg.addColorStop(.55,'#081528');bg.addColorStop(1,'#03070f');g.fillStyle=bg;g.fillRect(0,0,W,H);
+  g.restore();
+  const c=FS(cx,cy,z),glow=g.createRadialGradient(c[0],c[1],0,c[0],c[1],S*N*.42);glow.addColorStop(0,'rgba(40,200,255,.22)');glow.addColorStop(1,'rgba(40,200,255,0)');
+  g.fillStyle=glow;g.fillRect(c[0]-S*N,c[1]-S*N,S*N*2,S*N*2);
+  g.lineWidth=1.2/zf;
+  for(let i=0;i<=N;i++){const a=i/N,fade=Math.max(0,1-Math.abs(a-.5)*2);
+    g.strokeStyle='rgba(90,220,255,'+(.08+.32*fade).toFixed(3)+')';
+    let p=FS(x0+i*S,y0,z),q=FS(x0+i*S,y1,z);g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();
+    p=FS(x0,y0+i*S,z);q=FS(x1,y0+i*S,z);g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();}
+}
+/* the 13th floor is seen from the lift side (south-west corner), framed to its turned outline (owner's choice); ?view13=kitchen shows the old view from the kitchen side */
+if((Q.get('view13')||window.WORLD_VIEW13||'lift')==='lift'){const d=DEFS[2];d.rot=1;FD.setView(1);const P=F13.PLAN.footprint.map(p=>F13.FS(p[0],p[1],0)).concat(F13.PLAN.footprint.map(p=>F13.FS(p[0],p[1],28)));FD.setView(0);
+  const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);d.view={x:(x0+x1)/2,y:(y0+y1)/2,w:(x1-x0)*1.04,h:(y1-y0)*1.06};}
+const CENTRE={1:[330,205],2:[300,260],13:[330,380],14:[420,390]};   // where the grid glow sits on each plan
+const TITLE={1:'the lobby',2:'the 2nd floor',13:'the 13th floor',14:'the 14th floor'};
+const grid=document.getElementById('grid'),stEl=document.getElementById('st');
+const qs=DEFS.map(d=>{
+  const el=document.createElement('section');el.className='q';
+  el.innerHTML='<canvas></canvas><div class="hd"><b></b><span></span></div><div class="toast"></div><div class="empty"></div>';
+  grid.appendChild(el);
+  return Object.assign({},d,{el,cv:el.querySelector('canvas'),b:el.querySelector('b'),span:el.querySelector('.hd span'),toast:el.querySelector('.toast'),empty:el.querySelector('.empty'),
+    last:0,dirty:true,queue:[],showing:0,here:-1,done:-1});
+});
+qs.forEach(q=>{q.b.textContent=q.title;});
+
+/* ---- people: targets from the server, smoothed positions for drawing ---- */
+const people=new Map();   // id -> {id,name,company,floor,mode,to,tx,ty,x,y,moving}
+const tasks={1:0,2:0,13:0,14:0};
+function stand(p){   // lift riders wait at the lobby elevator doors
+  const E=LOBBY.PLAN.elev,k=(parseInt(String(p.id).slice(1),10)||0)%2,s=E[k].stand;return [s[0]+((parseInt(String(p.id).slice(1),10)||0)%3-1)*17,s[1]-8-((parseInt(String(p.id).slice(1),10)||0)%2)*12];}
+function ingest(list){
+  const seen=new Set();
+  (list||[]).forEach(r=>{
+    if(!r||typeof r.id!=='string'||typeof r.x!=='number'||typeof r.y!=='number')return;
+    seen.add(r.id);let p=people.get(r.id);
+    const lift=r.mode==='lift',pos=lift?stand(r):[r.x,r.y],fl=lift?1:r.floor;
+    if(!p){p={id:r.id,x:pos[0],y:pos[1]};people.set(r.id,p);}
+    if(p.floor!==fl||lift!==(p.mode==='lift')){p.x=pos[0];p.y=pos[1];}   // a new floor or the lift: appear there, do not slide across
+    p.name=String(r.name||'?').slice(0,20);p.company=String(r.company||'');p.floor=fl;p.mode=lift?'lift':'walk';p.to=r.to||null;p.tx=pos[0];p.ty=pos[1];
+  });
+  for(const id of [...people.keys()])if(!seen.has(id))people.delete(id);
+  qs.forEach(q=>{q.dirty=true;});
+}
+function stepPeople(dt){
+  const sp=190*dt;
+  people.forEach(p=>{const dx=p.tx-p.x,dy=p.ty-p.y,d=Math.hypot(dx,dy);
+    if(d>140){p.x=p.tx;p.y=p.ty;p.moving=false;return;}
+    if(d>.6){const s=Math.min(d,sp);p.x+=dx/d*s;p.y+=dy/d*s;p.moving=d>1.5;}else p.moving=false;});
+}
+
+/* ---- toasts and counters ---- */
+function addDone(e){
+  if(!e||!tasks.hasOwnProperty(e.floor))return;
+  const q=qs.find(x=>x.id===e.floor);q.queue.push(e);if(q.queue.length>4)q.queue.shift();
+}
+function setTasks(t){if(!t)return;[1,2,13,14].forEach(f=>{if(typeof t[f]==='number')tasks[f]=t[f];});}
+function pumpToasts(now){
+  qs.forEach(q=>{
+    if(q.showing&&now>q.showing){q.toast.classList.remove('on');q.showing=0;q.hideAt=now+400;}
+    if(!q.showing&&q.queue.length&&now>(q.hideAt||0)){const e=q.queue.shift();
+      q.toast.textContent='';const b=document.createElement('span');b.textContent=e.name+' · '+(e.company||'')+'  ✓ '+e.title;q.toast.appendChild(b);
+      if(e.pts){const s=document.createElement('small');s.textContent='+'+e.pts;q.toast.appendChild(s);}
+      q.toast.classList.add('on');q.showing=now+5200;}
+  });
+}
+function headers(){
+  qs.forEach(q=>{let n=0;people.forEach(p=>{if(p.floor===q.id)n++;});
+    if(n!==q.here||tasks[q.id]!==q.done){q.here=n;q.done=tasks[q.id];
+      q.span.textContent='';const i=document.createElement('i');i.textContent=n;q.span.appendChild(i);q.span.appendChild(document.createTextNode(' here  ·  '+tasks[q.id]+' task'+(tasks[q.id]===1?'':'s')+' done'));}
+    q.empty.textContent=n?'':'Nobody here yet';});
+}
+
+/* ---- drawing ---- */
+function floorFit(F){const f=(F.PLAN.theme&&F.PLAN.theme.fit)||{};return {c:f.c||[410,380],w:f.w||960,h:f.h||470};}
+function others(q){
+  const L=[];people.forEach(p=>{if(p.floor!==q.id)return;const col=COLORS[p.company]||'#c9c9c9';
+    L.push({x:p.x,y:p.y,moving:p.moving,name:p.name,sub:p.mode==='lift'?(!p.to?'in the lift':p.to===1?'▼ lobby':'▲ '+p.to):'',jacket:col,jacketDark:dark(col),ring:col,ringFill:'rgba(255,255,255,.12)'});});
+  return L;
+}
+function labels(g,L,s){
+  g.textAlign='center';
+  L.forEach(l=>{
+    if(l.kind==='other'){const fs=Math.round(12*s);g.font='bold '+fs+'px sans-serif';const t=l.t+(l.sub?'  '+l.sub:''),w=g.measureText(t).width+14*s,h=19*s,x=l.x-w/2,y=l.y-h;
+      g.fillStyle='rgba(20,14,10,.92)';g.fillRect(x,y,w,h);g.fillStyle=l.color||'#ccc';g.fillRect(x,y,3*s,h);g.fillStyle='#fff3d4';g.fillText(t,l.x+1.5*s,y+h-5*s);}
+    else if(l.kind==='marker'){const fs=Math.round(10*s);g.font='bold '+fs+'px sans-serif';const w=g.measureText(l.t).width+12*s,h=15*s,x=l.x-w/2,y=l.y-h;
+      g.fillStyle='rgba(20,14,10,.7)';g.fillRect(x,y,w,h);g.fillStyle='rgba(217,166,64,.8)';g.fillRect(x,y,2*s,h);g.fillStyle='#e9dcbc';g.fillText(l.t,l.x+1*s,y+h-4*s);}
+  });
+}
+const FSL=(x,y,z)=>F14.FS(x,y,z);
+function drawQuad(q,T){
+  const r=q.el.getBoundingClientRect(),CW=Math.max(2,r.width),CH=Math.max(2,r.height),R=Math.min(rscale(),Math.sqrt(MAXPIX/(CW*CH)));   // CW/CH: quarter size in CSS pixels
+  const W=Math.round(CW*R),H=Math.round(CH*R);   // backing store in device pixels, so nothing is stretched
+  if(q.cv.width!==W||q.cv.height!==H){q.cv.width=W;q.cv.height=H;}
+  const g=q.cv.getContext('2d'),oth=others(q);let L,cam;
+  if(q.F){const ff=floorFit(q.F),v=q.view,c=v?[v.x,v.y]:q.F.FS(ff.c[0],ff.c[1],6),sy=q.sy||1,zf=(v?Math.min(CW/v.w,CH/(v.h*sy)):Math.min(CW/ff.w,CH/ff.h))*q.zoom;cam={   /* view: the plan's own outline in screen units, framed tightly; sy: vertical stretch */x:c[0],y:c[1]+q.dy,zf:zf*R,sy,rot:q.rot||0,VW:W,VH:H};
+    L=q.F.drawFloor(g,cam,T,null,{night:NIGHT,px:1,others:oth,noBackdrop:true,under:VR?(g,FS)=>vgrid(g,FS,{c:CENTRE[q.id]}):null});}
+  else{const c=FSL(330,205,20),zf=Math.min(CW/780,CH/480)*q.zoom;cam={x:c[0],y:c[1]+q.dy,zf:zf*R,VW:W,VH:H};
+    L=F14.drawLobby3d(g,cam,T,null,{el:q.el0||(q.el0=LOBBY.newEl()),greet:0,reply:0,replyText:''},{px:1,others:oth,under:VR?(g,FS)=>vgrid(g,FS,{c:CENTRE[q.id]}):null});}
+  g.setTransform(1,0,0,1,0,0);
+  labels(g,L,Math.max(.8,Math.min(2.4,CW/960))*R);
+}
+let lastT=performance.now(),turn=0;
+function frame(now){
+  const dt=Math.min(.1,(now-lastT)/1000);lastT=now;
+  stepPeople(dt);pumpToasts(now);headers();
+  let drawn=0;const T=Math.floor(now/16.7);
+  for(let k=0;k<qs.length&&drawn<2;k++){const q=qs[(turn+k)%qs.length];
+    let mv=false;people.forEach(p=>{if(p.floor===q.id&&p.moving)mv=true;});
+    if(q.dirty&&now-q.last>(mv?90:250)||now-q.last>(mv?90:500)){drawQuad(q,T);q.last=now;q.dirty=false;drawn++;}}
+  turn=(turn+1)%qs.length;requestAnimationFrame(frame);
+}
+
+/* ---- live data ---- */
+function live(){
+  const K=Q.get('k'),url='/api/world/events'+(K?'?k='+encodeURIComponent(K):'');
+  keepStream(()=>{const es=new EventSource(url);
+    es.onmessage=m=>{let d;try{d=JSON.parse(m.data);}catch(e){return;}
+      if(d.type==='hello'){setTasks(d.tasks);ingest(d.players);}
+      else if(d.type==='players')ingest(d.players);
+      else if(d.type==='done'){setTasks(d.tasks);addDone(d);}};
+    return es;},{up:()=>{stEl.style.display='none';},down:()=>{stEl.style.display='block';}});
+}
+
+/* ---- demo: eight simulated employees on all four floors, riding the lift between them ---- */
+function demo(){
+  const NAMES=[['Anu','TPG'],['Bat','EM'],['Saran','AA'],['Temuulen','MCST'],['Oyun','eSchool'],['Dulguun','TPI'],['Nomin','VH'],['Gan','TPG']];
+  const TITLES=['New Year card','Finance quiz','Hidden clue','Tea room treat','Relaxation challenge'];
+  const LB=LOBBY.PLAN,spots=[LB.spawn,LB.call.stand,LB.elev[0].stand,LB.elev[1].stand,[300,110],[262,150],[222,230],[205,300],[330,200],[420,150],[470,250]].filter(s=>LOBBY.walkable(s[0],s[1]));
+  const FL={2:F2,13:F13,14:F14},rnd=a=>a[Math.floor(Math.random()*a.length)],ids=[1,2,13,14];
+  const bots=NAMES.map((n,i)=>{const fl=ids[i%4],b={id:'p'+(i+1),name:n[0],company:n[1],floor:fl,mode:'walk',to:null,wait:Math.random()*2,path:[],t:0};
+    const sp=fl===1?LB.spawn:FL[fl].PLAN.spawn;b.x=sp[0];b.y=sp[1];return b;});
+  function lobbyGoal(b){const s=rnd(spots);let ok=true;for(let k=0;k<=1&&ok;k+=.05)ok=LOBBY.walkable(b.x+(s[0]-b.x)*k,b.y+(s[1]-b.y)*k);return ok?s:null;}
+  function tick(){
+    bots.forEach(b=>{
+      if(b.mode==='lift'){b.t-=.05;if(b.t<=0){const to=b.to;b.mode='walk';b.floor=to;b.to=null;const sp=to===1?LB.spawn:FL[to].PLAN.spawn;b.x=sp[0];b.y=sp[1];b.path=[];b.wait=2+Math.random()*3;}return;}
+      if(b.wait>0){b.wait-=.05;if(b.wait<=0&&Math.random()<.35){   // take the lift
+          const to=b.floor===1?rnd([2,13,14]):1;b.mode='lift';b.to=to;b.t=3.5+Math.random()*2;b.floor=1;const e=LB.elev[0].stand;b.x=e[0];b.y=e[1];}
+        return;}
+      const sp=7.8;
+      if(b.floor===1){
+        if(!b.goal){b.goal=lobbyGoal(b);if(!b.goal)return;}
+        const dx=b.goal[0]-b.x,dy=b.goal[1]-b.y,d=Math.hypot(dx,dy);
+        if(d<sp){b.goal=null;b.wait=1.5+Math.random()*3;b.moving=false;}else{b.x+=dx/d*sp;b.y+=dy/d*sp;b.moving=true;}
+      }else{const F=FL[b.floor];
+        if(!b.path.length){const m=rnd(F.PLAN.markers);b.path=F.findPath([b.x,b.y],[m.x,m.y])||[];if(!b.path.length){b.wait=1;return;}}
+        b.moving=F.walkAlong(b,b.path,sp);if(!b.path.length||!b.moving){b.path=[];b.wait=1.5+Math.random()*3;}}
+    });
+  }
+  function report(){ingest(bots.map(b=>({id:b.id,name:b.name,company:b.company,floor:b.mode==='lift'?1:b.floor,x:b.x,y:b.y,mode:b.mode,to:b.to})));}
+  function doneEvt(){const b=rnd(bots);if(b.mode==='lift')return;const e={floor:b.floor,name:b.name,company:b.company,title:b.floor===14?rnd(TITLES):['Lobby stamp','2nd floor stamp','13th floor stamp'][[1,2,13].indexOf(b.floor)],pts:b.floor===14?20:10};
+    tasks[e.floor]++;addDone(e);}
+  setInterval(tick,50);setInterval(report,250);setInterval(doneEvt,6000);report();setTimeout(doneEvt,1500);
+}
+
+window.addEventListener('keydown',e=>{if(e.key==='f'||e.key==='F'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{});}});
+window.__world={people,tasks,qs,ingest,addDone,setTasks,demo:DEMO};   // for the browser test
+requestAnimationFrame(frame);
+if(DEMO)demo();else live();
+})();
+
+</script></body></html>
