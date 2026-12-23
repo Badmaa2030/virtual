@@ -42,6 +42,145 @@ function makeSignTexture(w, h, drawFn, { repeat = false } = {}) {
   return tex;
 }
 
+// Cached real-logo loader + border flood-fill outer-white background removal (preserves interior white shapes!)
+const _logoImageCache = new Map();
+function loadCachedLogoImage(url) {
+  if (typeof Image === "undefined") return Promise.resolve(null);
+  if (_logoImageCache.has(url)) return _logoImageCache.get(url);
+  const p = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  _logoImageCache.set(url, p);
+  return p;
+}
+
+function stripOuterWhiteBg(img, { monochromeTint = null } = {}) {
+  const iw = img.naturalWidth || img.width || 128;
+  const ih = img.naturalHeight || img.height || 128;
+  const oc = document.createElement("canvas");
+  oc.width = iw;
+  oc.height = ih;
+  const og = oc.getContext("2d");
+  if (!og || !og.getImageData) return img;
+  og.drawImage(img, 0, 0, iw, ih);
+  const imgData = og.getImageData(0, 0, iw, ih);
+  const d = imgData.data;
+  const n = iw * ih;
+  const visited = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let qHead = 0;
+  let qTail = 0;
+
+  const isBgLike = (idx) => {
+    const o = idx * 4;
+    return d[o + 3] < 24 || (d[o] > 226 && d[o + 1] > 226 && d[o + 2] > 226);
+  };
+  const enqueue = (idx) => {
+    if (!visited[idx] && isBgLike(idx)) {
+      visited[idx] = 1;
+      queue[qTail++] = idx;
+    }
+  };
+  for (let x = 0; x < iw; x++) {
+    enqueue(x);
+    enqueue((ih - 1) * iw + x);
+  }
+  for (let y = 0; y < ih; y++) {
+    enqueue(y * iw);
+    enqueue(y * iw + (iw - 1));
+  }
+  while (qHead < qTail) {
+    const cur = queue[qHead++];
+    d[cur * 4 + 3] = 0;
+    const cx = cur % iw;
+    const cy = (cur - cx) / iw;
+    if (cx > 0) enqueue(cur - 1);
+    if (cx + 1 < iw) enqueue(cur + 1);
+    if (cy > 0) enqueue(cur - iw);
+    if (cy + 1 < ih) enqueue(cur + iw);
+  }
+  // Softly feather 1-px light anti-aliased fringe adjacent to knocked-out outer background
+  for (let idx = 0; idx < n; idx++) {
+    if (visited[idx]) continue;
+    const o = idx * 4;
+    const minC = Math.min(d[o], d[o + 1], d[o + 2]);
+    if (minC > 210) {
+      const cx = idx % iw;
+      const cy = (idx - cx) / iw;
+      const touchesBg =
+        (cx > 0 && visited[idx - 1]) ||
+        (cx + 1 < iw && visited[idx + 1]) ||
+        (cy > 0 && visited[idx - iw]) ||
+        (cy + 1 < ih && visited[idx + iw]);
+      if (touchesBg) {
+        d[o + 3] = Math.round(d[o + 3] * Math.max(0, (245 - minC) / 35));
+      }
+    }
+  }
+  if (monochromeTint) {
+    const hex = monochromeTint.replace("#", "");
+    const tr = parseInt(hex.slice(0, 2), 16);
+    const tg = parseInt(hex.slice(2, 4), 16);
+    const tb = parseInt(hex.slice(4, 6), 16);
+    for (let idx = 0; idx < n; idx++) {
+      const o = idx * 4;
+      if (d[o + 3] === 0) continue;
+      const lum = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255;
+      // Preserve light interior highlights slightly softer while tinting dark strokes crisply
+      const strength = Math.min(1, Math.max(0.18, 1.15 - lum * 0.88));
+      d[o] = tr;
+      d[o + 1] = tg;
+      d[o + 2] = tb;
+      d[o + 3] = Math.round(d[o + 3] * strength);
+    }
+  }
+  og.putImageData(imgData, 0, 0);
+  return oc;
+}
+
+function makeLogoBannerTexture(w, h, bgDrawFn, logoSpecs) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  if (bgDrawFn) bgDrawFn(g, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  if (typeof Image !== "undefined" && Array.isArray(logoSpecs) && logoSpecs.length > 0) {
+    Promise.all(logoSpecs.map((s) => loadCachedLogoImage(s.url).then((img) => ({ spec: s, img })))).then((items) => {
+      g.clearRect(0, 0, w, h);
+      if (bgDrawFn) bgDrawFn(g, w, h);
+      for (const { spec, img } of items) {
+        if (!img) continue;
+        const processed = stripOuterWhiteBg(img, { monochromeTint: spec.monochromeTint || null });
+        const iw = processed.width || img.naturalWidth || 100;
+        const ih = processed.height || img.naturalHeight || 100;
+        const scale = Math.min(spec.maxW / iw, spec.maxH / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        g.save();
+        g.globalAlpha = spec.alpha ?? 1.0;
+        if (spec.dropShadow) {
+          g.shadowColor = "rgba(0,0,0,0.42)";
+          g.shadowBlur = 10;
+          g.shadowOffsetX = 3;
+          g.shadowOffsetY = 5;
+        }
+        g.drawImage(processed, spec.cx - dw * 0.5, spec.cy - dh * 0.5, dw, dh);
+        g.restore();
+      }
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
 function makeFloorTexture(style, rx = 6, ry = 6) {
   const tex = makeSignTexture(
     256,
@@ -2480,42 +2619,23 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     metalness: 0.06,
     depthWrite: false,
   });
-  const makeTechPackBandTex = () => makeSignTexture(512, 256, (g, w, h) => {
-    g.fillStyle = "rgba(222,226,222,0.74)";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#2b3036";
-    const drawLogoUnit = (cxL, cyL) => {
-      g.save();
-      g.translate(cxL, cyL);
-      g.strokeStyle = "#262b30";
-      g.lineWidth = 4.5;
-      g.beginPath();
-      g.moveTo(-24, -18); g.lineTo(-4, 0); g.lineTo(-24, 18);
-      g.lineTo(-14, 18); g.lineTo(0, 4); g.lineTo(14, 18);
-      g.lineTo(24, 18); g.lineTo(4, 0); g.lineTo(24, -18);
-      g.lineTo(14, -18); g.lineTo(0, -4); g.lineTo(-14, -18);
-      g.closePath();
-      g.stroke();
-      g.fillStyle = "#3a4046";
-      g.fill();
-      g.fillStyle = "#22272c";
-      g.font = "700 32px sans-serif";
-      g.textAlign = "left";
-      g.textBaseline = "middle";
-      g.fillText("TechPack", 36, -3);
-      g.fillStyle = "#4d545c";
-      g.font = "600 11px sans-serif";
-      g.fillText("MCS SOFTWARE GROUP", 38, 19);
-      g.restore();
-    };
-    drawLogoUnit(164, h * 0.5);
-  });
-  const tpFrostTex = makeTechPackBandTex();
+  const tpFrostTex = makeLogoBannerTexture(
+    512,
+    256,
+    (g, w, h) => {
+      g.fillStyle = "rgba(222,225,222,0.78)";
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = "rgba(255,255,255,0.18)";
+      g.fillRect(0, 0, w, 4);
+      g.fillRect(0, h - 4, w, 4);
+    },
+    [{ url: "/assets/logos/techpack.png", cx: 256, cy: 128, maxW: 360, maxH: 120, monochromeTint: "#2e3338", alpha: 0.90 }],
+  );
   const tpFrostMat = new THREE.MeshStandardMaterial({
     map: tpFrostTex,
     transparent: true,
-    opacity: 0.88,
-    roughness: 0.52,
+    opacity: 0.90,
+    roughness: 0.50,
     metalness: 0.04,
     side: THREE.DoubleSide,
     depthWrite: false,
@@ -2528,14 +2648,14 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   addBox(root, divX, 0.02, (divZStart + divZEnd) * 0.5, 0.032, divH - 0.1, divSpan, divGlassMat, { cast: false });
   addBox(root, divX, divH - 0.04, (divZStart + divZEnd) * 0.5, 0.068, 0.07, divSpan, divBronzeMat, { cast: false });
   addBox(root, divX, 0.02, (divZStart + divZEnd) * 0.5, 0.068, 0.055, divSpan, divBronzeMat, { cast: false });
-  for (const bz of [divZStart, divZStart + divSpan * 0.5, divZEnd]) {
-    addBox(root, divX, 0.02, bz, 0.068, divH, 0.065, divBronzeMat, { cast: false });
+  // 3 glazed bays matching 2nd-floor reception reference photo (left clear glass door + 2 dark-bronze framed panels)
+  for (const frac of [0, 1 / 3, 2 / 3, 1]) {
+    addBox(root, divX, 0.02, divZStart + divSpan * frac, 0.068, divH, 0.058, divBronzeMat, { cast: false });
   }
-  // Frosted horizontal logo band across both glazed bays
-  for (let b = 0; b < 2; b++) {
-    const bw = divSpan * 0.5 - 0.03;
-    const bcz = divZStart + (b + 0.5) * divSpan * 0.5;
-    const band = new THREE.Mesh(new THREE.PlaneGeometry(bw, 0.84), tpFrostMat);
+  for (let b = 0; b < 3; b++) {
+    const bw = divSpan / 3 - 0.03;
+    const bcz = divZStart + (b + 0.5) * (divSpan / 3);
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(bw, 0.86), tpFrostMat);
     band.position.set(divX + 0.022, 1.54, bcz);
     band.rotation.y = Math.PI * 0.5;
     root.add(band);
@@ -4815,52 +4935,99 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   addWallSeg(root, A.elevShaftX0, -8.9, A.elevShaftX0, A.elevDoorZ, WALL_H, 0.22, walnutWallMat, { colliders });
   addBox(root, A.elevShaftX0, 2.58, -7.8, 0.14, 0.12, 2.2, walnutSolidMat);
   addBox(root, A.elevShaftX0, 2.70, -7.8, 0.04, WALL_H - 2.76, 2.14, cm.glass, { cast: false });
-  // Pink-framed full-height Lift Lobby Mirror mounted on NE Staircase West wall facing into the Lift Lobby
-  const wsjTex = makeSignTexture(256, 384, (g, w, h) => {
-    const grad = g.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, "#cfd6dc");
-    grad.addColorStop(0.5, "#9ea8b2");
-    grad.addColorStop(1, "#bfc7cf");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#e8a8b2";
-    g.lineWidth = 18;
-    g.strokeRect(9, 9, w - 18, h - 18);
-    g.fillStyle = "#ffffff";
-    g.font = "700 20px Georgia, serif";
-    g.textAlign = "center";
-    g.fillText("THE WALL STREET", w * 0.5, 48);
-    g.fillText("JOURNAL", w * 0.5, 72);
-    g.fillStyle = "#2b3036";
-    g.font = "italic 600 17px Georgia, serif";
-    g.fillText("Mongolia's First", w * 0.5, h - 54);
-    g.fillText("Forex Billionaire", w * 0.5, h - 32);
-  });
-  addSignPlane(root, 1.72, 2.44, wsjTex, A.stairX0 - 0.15, 1.54, -8.2, -Math.PI * 0.5);
-  addBox(root, A.stairX0 - 0.14, 2.98, -8.2, 0.04, 0.50, 0.70, f13WhiteMat, { cast: false });
 
-  // ── 3. Entrance Vestibule (x: +1.6..+4.71, z: -9.6..neZ) — "TechPack Logo" Wall + Blue "Entrance door" ──
+  // Iconic Framed "THE WALL STREET JOURNAL · Mongolia's First Forex Billionaire" Mirror RIGHT NEXT TO THE ELEVATOR on East face of walnut wall (z = -10.67..-8.9, Photo 13!)
+  {
+    const mX = A.elevShaftX0 + 0.122;
+    const mZ = -9.78;
+    const mW = 1.18;
+    const mH = 2.02;
+    const mCY = 1.44;
+    const mFrameMat = new THREE.MeshStandardMaterial({ color: "#dfe2e6", roughness: 0.34, metalness: 0.28 });
+    // 3D mitered silver-white rectangular mirror frame surround
+    addBox(root, mX, mCY + mH * 0.5 - 0.05, mZ, 0.042, 0.052, mW, mFrameMat, { cast: false });
+    addBox(root, mX, mCY - mH * 0.5, mZ, 0.042, 0.052, mW, mFrameMat, { cast: false });
+    addBox(root, mX, mCY - mH * 0.5, mZ - mW * 0.5 + 0.026, 0.042, mH, 0.052, mFrameMat, { cast: false });
+    addBox(root, mX, mCY - mH * 0.5, mZ + mW * 0.5 - 0.026, 0.042, mH, 0.052, mFrameMat, { cast: false });
+
+    const wsjMirrorTex = makeSignTexture(512, 840, (g, w, h) => {
+      // Realistic warm bronze elevator lobby mirror reflection gradient
+      const bg = g.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, "#cfd4d8");
+      bg.addColorStop(0.28, "#8e949a");
+      bg.addColorStop(0.55, "#b7b2ac");
+      bg.addColorStop(0.82, "#6e7278");
+      bg.addColorStop(1, "#adb3b8");
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      // Subtle reflected warm bronze elevator portal silhouette in center of mirror glass (Photo 13!)
+      const elevRef = g.createLinearGradient(w * 0.26, 0, w * 0.74, h);
+      elevRef.addColorStop(0, "rgba(104,68,42,0.42)");
+      elevRef.addColorStop(0.5, "rgba(156,112,72,0.28)");
+      elevRef.addColorStop(1, "rgba(72,48,30,0.46)");
+      g.fillStyle = elevRef;
+      g.fillRect(w * 0.25, h * 0.06, w * 0.50, h * 0.88);
+      // Subtle diagonal glass specular sheen bands
+      g.fillStyle = "rgba(255,255,255,0.16)";
+      g.beginPath();
+      g.moveTo(0, h * 0.14); g.lineTo(w, 0); g.lineTo(w, h * 0.16); g.lineTo(0, h * 0.30);
+      g.closePath(); g.fill();
+      g.fillStyle = "rgba(255,255,255,0.10)";
+      g.beginPath();
+      g.moveTo(0, h * 0.62); g.lineTo(w, h * 0.44); g.lineTo(w, h * 0.54); g.lineTo(0, h * 0.72);
+      g.closePath(); g.fill();
+      // Crisp etched serif masthead across top: "THE WALL STREET JOURNAL"
+      g.fillStyle = "rgba(244,246,248,0.88)";
+      g.font = "700 34px Georgia, 'Times New Roman', serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("THE WALL STREET JOURNAL", w * 0.5, 68);
+      // Crisp subtle serif caption near bottom: "Mongolia's First / Forex Billionaire"
+      g.fillStyle = "rgba(240,242,245,0.78)";
+      g.font = "700 24px Georgia, 'Times New Roman', serif";
+      g.fillText("Mongolia's First", w * 0.5, h - 76);
+      g.fillStyle = "rgba(44,46,50,0.74)";
+      g.fillText("Forex Billionaire", w * 0.5, h - 46);
+    });
+    const wsjMirrorMat = new THREE.MeshStandardMaterial({
+      map: wsjMirrorTex,
+      roughness: 0.07,
+      metalness: 0.88,
+      envMapIntensity: 1.4,
+    });
+    const mirrorMesh = new THREE.Mesh(new THREE.PlaneGeometry(mW - 0.10, mH - 0.10), wsjMirrorMat);
+    mirrorMesh.position.set(mX + 0.014, mCY, mZ);
+    mirrorMesh.rotation.y = Math.PI * 0.5;
+    root.add(mirrorMesh);
+
+    // White louvered rectangular HVAC vent grille high above the mirror on upper-right walnut panel (Photo 13!)
+    const ventZ = -10.16;
+    const ventY = 2.94;
+    addBox(root, mX, ventY - 0.17, ventZ, 0.03, 0.34, 0.54, f13WhiteMat, { cast: false });
+    for (let s = 0; s < 8; s++) {
+      addBox(root, mX + 0.018, ventY - 0.12 + s * 0.034, ventZ, 0.01, 0.012, 0.44, silverPlateMat, { cast: false });
+    }
+  }
+
+  // ── 3. Entrance Vestibule (x: +1.6..+4.71, z: -9.6..neZ) — Real "TechPack" Wall Logo + Frosted "EM / POWER iNTEL." Glass Door ──
   addWallSeg(root, 1.6, -9.6, 1.6, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
-  const tp13Tex = makeSignTexture(512, 192, (g, w, h) => {
-    g.fillStyle = "#626461";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#284fc2";
-    g.beginPath(); g.moveTo(46, 52); g.lineTo(126, 96); g.lineTo(46, 140); g.closePath(); g.fill();
-    g.beginPath(); g.moveTo(144, 52); g.lineTo(64, 96); g.lineTo(144, 140); g.closePath(); g.fill();
-    g.fillStyle = "#f2f5ff";
-    g.beginPath(); g.moveTo(56, 66); g.lineTo(100, 96); g.lineTo(56, 126); g.closePath(); g.fill();
-    g.beginPath(); g.moveTo(134, 66); g.lineTo(90, 96); g.lineTo(134, 126); g.closePath(); g.fill();
-    g.textAlign = "left";
-    g.font = "800 56px sans-serif";
-    g.fillStyle = "#16181c";
-    g.fillText("Tech", 162, 104);
-    g.fillStyle = "#5c6ee8";
-    g.fillText("Pack", 302, 104);
-    g.fillStyle = "#1e2024";
-    g.font = "700 18px sans-serif";
-    g.fillText("MCS SOFTWARE GROUP", 166, 134);
+  const tp13Tex = makeLogoBannerTexture(
+    1024,
+    384,
+    null,
+    [{ url: "/assets/logos/techpack.png", cx: 512, cy: 192, maxW: 920, maxH: 300, dropShadow: true }],
+  );
+  const tp13Mat = new THREE.MeshStandardMaterial({
+    map: tp13Tex,
+    transparent: true,
+    roughness: 0.36,
+    metalness: 0.18,
+    depthWrite: false,
   });
-  addSignPlane(root, 2.8, 1.08, tp13Tex, 1.73, 1.78, -7.8, Math.PI * 0.5, true);
+  const tp13Plane = new THREE.Mesh(new THREE.PlaneGeometry(2.45, 0.92), tp13Mat);
+  tp13Plane.position.set(1.735, 1.78, -7.8);
+  tp13Plane.rotation.y = Math.PI * 0.5;
+  root.add(tp13Plane);
   interactives.push({
     floor: 13, x: 3.15, z: -7.8,
     label: "TechPack мэндчилгээний хана",
@@ -4868,32 +5035,48 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     soundKind: "chime",
   });
 
-  // South Vestibule Wall (z = neZ): Blue "Entrance door" (frosted EM POWER iNTEL glass doorway + blue header + keypad)
+  // South Vestibule Wall (z = neZ): Sleek Matte-Grey Framed Frosted "EM + POWER iNTEL." Glass Doorway (Photo 12!)
   addWallSeg(root, A.elevShaftX0, neZ, 4.15, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
   addWallSeg(root, 2.15, neZ, 1.6, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
   addBox(root, 3.15, 2.54, neZ, 2.0, WALL_H - 2.54, 0.22, greySolidMat);
-  const entBlueMat = new THREE.MeshStandardMaterial({ color: "#284fc2", roughness: 0.36, metalness: 0.22 });
-  addBox(root, 3.15, 2.50, neZ, 2.04, 0.08, 0.26, entBlueMat, { cast: false });
-  addBox(root, 2.17, 0.02, neZ, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
-  addBox(root, 4.13, 0.02, neZ, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
-  const emDoorTex = makeSignTexture(256, 384, (g, w, h) => {
-    g.fillStyle = "rgba(218,224,226,0.72)";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#485258";
-    g.font = "700 38px sans-serif";
-    g.textAlign = "center";
-    g.fillText("EM", 66, 200);
-    g.strokeStyle = "#42a8b8";
-    g.lineWidth = 5;
-    g.beginPath(); g.arc(108, 174, 12, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = "#2b5db0";
-    g.beginPath(); g.moveTo(132, 180); g.lineTo(156, 162); g.lineTo(156, 206); g.closePath(); g.fill();
-    g.fillStyle = "#3f464b";
-    g.font = "700 20px sans-serif";
-    g.fillText("POWER", 198, 186);
-    g.fillText("iNTEL", 198, 210);
+  // Crisp brushed satin-silver/matte-grey door jambs & lintel matching Photo 12 (no artificial blue frame!)
+  const entJambMat = new THREE.MeshStandardMaterial({ color: "#b6b9bc", roughness: 0.42, metalness: 0.22 });
+  addBox(root, 3.15, 2.50, neZ, 2.02, 0.06, 0.24, entJambMat, { cast: false });
+  addBox(root, 2.16, 0.02, neZ, 0.055, 2.50, 0.24, entJambMat, { cast: false });
+  addBox(root, 4.14, 0.02, neZ, 0.055, 2.50, 0.24, entJambMat, { cast: false });
+  // Clear glass door sheet + horizontal frosted white privacy film carrying REAL EM & POWER iNTEL. logos (Photo 12!)
+  addBox(root, 3.15, 0.02, neZ, 1.92, 2.48, 0.022, cm.glass, { cast: false });
+  const emDoorTex = makeLogoBannerTexture(
+    768,
+    480,
+    (g, w, h) => {
+      g.fillStyle = "rgba(228,232,234,0.86)";
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = "rgba(255,255,255,0.22)";
+      g.fillRect(0, 0, w, 5);
+      g.fillRect(0, h - 5, w, 5);
+    },
+    [
+      { url: "/assets/logos/em.png", cx: 215, cy: 240, maxW: 265, maxH: 180, alpha: 0.92 },
+      { url: "/assets/logos/power_intel.png", cx: 545, cy: 242, maxW: 300, maxH: 185, alpha: 0.92 },
+    ],
+  );
+  const emDoorMat = new THREE.MeshStandardMaterial({
+    map: emDoorTex,
+    transparent: true,
+    opacity: 0.92,
+    roughness: 0.46,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
-  addSignPlane(root, 1.76, 1.40, emDoorTex, 3.15, 1.48, neZ - 0.10, Math.PI);
+  const emBand = new THREE.Mesh(new THREE.PlaneGeometry(1.90, 1.18), emDoorMat);
+  emBand.position.set(3.15, 1.44, neZ - 0.022);
+  emBand.rotation.y = Math.PI;
+  root.add(emBand);
+  // Subtle dark-grey rectangular entry doormat flush inside threshold (Photo 12!)
+  addBox(root, 3.15, 0.042, neZ + 0.62, 1.05, 0.008, 0.68, new THREE.MeshStandardMaterial({ color: "#767a7e", roughness: 0.96 }), { cast: false });
+  // Biometric keypad mounted cleanly on the grey wall to the left of the door (Photo 12!)
   addBox(root, 4.42, 1.24, neZ - 0.14, 0.14, 0.26, 0.06, cm.blackSteel, { cast: false });
   addBox(root, 4.42, 1.28, neZ - 0.18, 0.09, 0.14, 0.015, new THREE.MeshStandardMaterial({ color: "#39a8ff", emissive: "#1f78d8", emissiveIntensity: 0.9 }), { cast: false });
 
@@ -6195,8 +6378,8 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
     const speakerBodyMat = new THREE.MeshStandardMaterial({ color: "#76797d", roughness: 0.52, metalness: 0.18 });
     const speakerFaceMat = new THREE.MeshStandardMaterial({ color: "#9da0a4", roughness: 0.46, metalness: 0.24 });
 
-    // South section of Kitchen East wall (v=108..126) clad in matte dark charcoal-slate on office side + baseboard
-    addWallSeg(root, X(126), Z(108), X(126), Z(126), kWallH, 0.18, darkSlateDeepMat, { colliders });
+    // South section of Kitchen East wall (v=108..126) clad seamlessly in matte dark slate-grey + baseboard
+    addWallSeg(root, X(126), Z(108), X(126), Z(126), kWallH, 0.18, darkSlateMat, { colliders });
     addBox(root, X(126) + 0.095, 0.02, Z(117), 0.014, 0.085, Z(126) - Z(108), f14Mat.darkCharcoal, { cast: false });
     // South exterior cladding of Kitchen South wall (u=74..126, v=126) facing the narrow dark-grey corridor!
     const corrLenX = X(126) - X(74);
@@ -7072,8 +7255,7 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
     cableLoop.position.set(X(127.6) + 0.14, 0.572, Z(72) + ci * 0.14);
     root.add(cableLoop);
   }
-  // Short South return beside Kitchen door
-  addWallSeg(root, X(128), Z(108), X(128), Z(126), WALL_H * 0.94, 0.08, f14Mat.bluePerf);
+  // (South return v=108..126 beside Kitchen door is clad in matte dark slate-grey in Section 2)
 
   // North, Chamfered NE & East royal-blue perforated acoustic walls + solid matte blue NW accent panel
   addWallSeg(root, X(127), Z(29), X(184), Z(29), WALL_H * 0.94, 0.10, f14Mat.bluePerf);
@@ -7202,7 +7384,6 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
   // Sculpted Organic Slouchy Terracotta-Crimson Plush Bean Bags (2 large hero cushions matching all 3 photos!)
   addSlouchyBeanBag(root, X(156), Z(66), 0.55, "#a62e26");
   addSlouchyBeanBag(root, X(174), Z(76), -0.48, "#b03329");
-  addPlant(root, X(134), Z(116), 1.28, "#2a2d34");
 
   // 3 Sculpted 16-Petal Scalloped Dark-Charcoal Dome Pendants (2 warm golden-amber lit + 1 matte pale-grey unlit matching photos!)
   addScallopedDomePendant(root, X(142), Z(65), 2.46, { lit: true, scale: 1.04 });
@@ -8612,79 +8793,35 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
     // Full-height clear architectural glass sheet (walk-through portal, zero collider)
     addBox(root, lobX, 0.02, portalMidZ, 0.022, portalH - 0.03, portalW - 0.02, clearPortalGlassMat, { cast: false });
 
-    // High-resolution frosted white branding film ("MCS technologies" + 3x3 subsidiary logo grid matching both photos!)
-    const mcsPortalTex = makeSignTexture(1024, 480, (g, w, h) => {
-      g.fillStyle = "rgba(232,235,237,0.88)";
-      g.fillRect(0, 0, w, h);
-      // Subtle translucent top & bottom edge highlight
-      g.fillStyle = "rgba(255,255,255,0.22)";
-      g.fillRect(0, 0, w, 6);
-      g.fillRect(0, h - 6, w, 6);
-
-      // Left side: Geometric MCS hourglass/X icon + bold crimson "MCS" + sleek light-grey "technologies"
-      const lx = 58;
-      const ly = h * 0.50;
-      g.save();
-      g.translate(lx, ly);
-      g.strokeStyle = "#3f454d";
-      g.lineWidth = 4.5;
-      g.beginPath();
-      g.moveTo(-14, -14); g.lineTo(14, 14); g.lineTo(-14, 14); g.lineTo(14, -14); g.closePath();
-      g.stroke();
-      g.restore();
-
-      g.textAlign = "left";
-      g.textBaseline = "middle";
-      g.fillStyle = "#b92a2e";
-      g.font = "800 44px sans-serif";
-      g.fillText("MCS", 86, ly + 2);
-      g.fillStyle = "#525861";
-      g.font = "400 38px sans-serif";
-      g.fillText("technologies", 190, ly + 1);
-
-      // Right side: 3x3 subsidiary company logo grid matching photo
-      const cols = [530, 695, 855];
-      const rows = [125, 240, 355];
-      const drawBadge = (cxB, cyB, color, label, sub = "", shape = "sq") => {
-        g.save();
-        g.fillStyle = color;
-        if (shape === "dot") {
-          g.beginPath(); g.arc(cxB, cyB, 11, 0, Math.PI * 2); g.fill();
-        } else if (shape === "leaf") {
-          g.fillRect(cxB - 10, cyB - 11, 20, 22);
-          g.fillStyle = "#e8ebed";
-          g.fillRect(cxB - 2, cyB - 11, 4, 22);
-        } else {
-          g.strokeStyle = color;
-          g.lineWidth = 3;
-          g.strokeRect(cxB - 11, cyB - 10, 22, 20);
-          g.beginPath();
-          g.moveTo(cxB - 9, cyB - 8); g.lineTo(cxB + 9, cyB + 8);
-          g.moveTo(cxB + 9, cyB - 8); g.lineTo(cxB - 9, cyB + 8);
-          g.stroke();
-        }
-        g.fillStyle = "#3d434b";
-        g.font = "700 20px sans-serif";
-        g.textAlign = "left";
-        g.textBaseline = "middle";
-        g.fillText(label, cxB + 18, sub ? cyB - 5 : cyB);
-        if (sub) {
-          g.fillStyle = "#6c727a";
-          g.font = "600 11px sans-serif";
-          g.fillText(sub, cxB + 18, cyB + 11);
-        }
-        g.restore();
-      };
-      drawBadge(cols[0], rows[0], "#2d5ca8", "TechPack", "SOFTWARE GROUP");
-      drawBadge(cols[1], rows[0], "#3c73ba", "PickPack", "", "dot");
-      drawBadge(cols[2], rows[0], "#4a8b6a", "FreshPack", "", "leaf");
-      drawBadge(cols[0], rows[1], "#d98b34", "eSchool", "", "dot");
-      drawBadge(cols[1], rows[1], "#578c4c", "VERTICAL", "HARVEST", "leaf");
-      drawBadge(cols[2], rows[1], "#444a52", "EM+", "", "dot");
-      drawBadge(cols[0], rows[2], "#2c68b0", "POWER", "INTEL");
-      drawBadge(cols[1], rows[2], "#4d535c", "M", "STUDIO", "dot");
-      drawBadge(cols[2], rows[2], "#3d74b8", "PickPack", "LOGISTICS", "dot");
-    });
+    // High-resolution frosted white branding film with ACTUAL MCS technologies + 3x3 subsidiary company logos (Photo 10!)
+    const mcsPortalTex = makeLogoBannerTexture(
+      1280,
+      560,
+      (g, w, h) => {
+        g.fillStyle = "rgba(232,235,237,0.88)";
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = "rgba(255,255,255,0.22)";
+        g.fillRect(0, 0, w, 6);
+        g.fillRect(0, h - 6, w, 6);
+      },
+      [
+        // Left: MCS technologies primary logo
+        { url: "/assets/logos/mcs_technologies.png", cx: 300, cy: 280, maxW: 480, maxH: 130, alpha: 0.94 },
+        // Right 3x3 subsidiary logo grid (exact Photo 10 order!)
+        // Row 1: TechPack | PickPack | FreshPack
+        { url: "/assets/logos/techpack.png", cx: 705, cy: 148, maxW: 155, maxH: 76, alpha: 0.92 },
+        { url: "/assets/logos/pickpack.png", cx: 905, cy: 148, maxW: 155, maxH: 76, alpha: 0.92 },
+        { url: "/assets/logos/freshpack.png", cx: 1105, cy: 148, maxW: 155, maxH: 76, alpha: 0.92 },
+        // Row 2: eSchool | VERTICAL HARVEST | EM
+        { url: "/assets/logos/eschool.png", cx: 705, cy: 280, maxW: 150, maxH: 72, alpha: 0.92 },
+        { url: "/assets/logos/vertical_harvest.png", cx: 905, cy: 280, maxW: 155, maxH: 76, alpha: 0.92 },
+        { url: "/assets/logos/em.png", cx: 1105, cy: 280, maxW: 120, maxH: 68, alpha: 0.92 },
+        // Row 3: POWER iNTEL. | Artiors | PickPack WORLDWIDE
+        { url: "/assets/logos/power_intel.png", cx: 705, cy: 412, maxW: 150, maxH: 76, alpha: 0.92 },
+        { url: "/assets/logos/artiors.png", cx: 905, cy: 412, maxW: 105, maxH: 80, alpha: 0.92 },
+        { url: "/assets/logos/pickpack.png", cx: 1105, cy: 412, maxW: 155, maxH: 76, alpha: 0.92 },
+      ],
+    );
     const mcsFrostMat = new THREE.MeshStandardMaterial({
       map: mcsPortalTex,
       transparent: true,
