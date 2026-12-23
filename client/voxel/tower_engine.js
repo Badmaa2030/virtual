@@ -1930,6 +1930,8 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     beacons: [],
     observatoryDome: null,
   };
+  // Floor props (reception, foosball…) are still described by the floor builders, but they have
+  // no real action yet, so walking up to them shows no prompt; only the elevator is interactive
   const allInteractives = [];
 
   // Build all 17 floors!
@@ -1972,6 +1974,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   // Split view (desktop): the four open floors cut away side by side, in reading order 2×2
   const SPLIT_FLOORS = [13, 14, 1, 2];
+  const SPLIT_NAME_HEIGHT_PX = 28; // names stay readable although each floor is drawn small
   const splitSize = new THREE.Vector2();
   let splitView = false;
   let splitZoom = 1;
@@ -2290,6 +2293,17 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     callbacks.onSplitViewChange?.(false);
   }
 
+  const WORLD_ORIGIN = { x: 0, y: 0, z: 0 };
+  const floorRoom = (floorNum) => `floor_${floorNum}`;
+
+  // Other players are drawn only on the floor(s) on screen, never through floors or ceilings
+  function viewedFloorRooms() {
+    if (camMode === "walk") return new Set([floorRoom(walk.floor)]);
+    if (splitView) return new Set(SPLIT_FLOORS.map(floorRoom));
+    if (activeFloor > 0) return new Set([floorRoom(activeFloor)]);
+    return new Set();
+  }
+
   function splitFloorAt(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const col = clientX - rect.left < rect.width / 2 ? 0 : 1;
@@ -2316,6 +2330,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       renderer.setScissor(x, y, halfW, halfH);
 
       syncFloorVisibility(floorNum);
+      remotePlayers.setVisibleRooms(new Set([floorRoom(floorNum)]));
       const framing = floorOrbitFraming(floorNum);
       const dist = framing.dist * splitZoom;
       const sinP = Math.sin(orbit.polar);
@@ -2325,14 +2340,18 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         0.6 + dist * sinP * Math.cos(orbit.azimuth),
       );
       camera.lookAt(0, framing.ty, 0.6);
+      const visibleWorldHeight = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      remotePlayers.setNameplateWorldHeight((SPLIT_NAME_HEIGHT_PX / halfH) * visibleWorldHeight);
       renderer.render(scene, camera);
     });
+    remotePlayers.setNameplateWorldHeight(null);
 
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, splitSize.x, splitSize.y);
     camera.aspect = splitSize.x / Math.max(1, splitSize.y);
     camera.updateProjectionMatrix();
     syncFloorVisibility();
+    remotePlayers.setVisibleRooms(viewedFloorRooms());
   }
 
   function createMinimapMarker() {
@@ -2513,20 +2532,6 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       };
     }
 
-    // 3. Check themed floor interactive prop
-    for (const item of allInteractives) {
-      if (item.floor !== walk.floor) continue;
-      const dist = Math.hypot(walk.x - item.x, walk.z - item.z);
-      if (dist < 2.65) {
-        return {
-          kind: "prop",
-          keyHint: "E",
-          label: item.label,
-          message: item.message,
-          soundKind: item.soundKind,
-        };
-      }
-    }
     return null;
   }
 
@@ -2540,9 +2545,6 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       setActiveFloor(p.destFloor);
       playSound("page");
       callbacks.onToast?.(`${p.destFloor}-р давхар · ${getFloorSpec(p.destFloor).name}`);
-    } else if (p.kind === "prop") {
-      playSound(p.soundKind || "chime");
-      callbacks.onToast?.(p.message);
     }
   }
 
@@ -2924,7 +2926,11 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     }
 
     // 5. Update remote multiplayer peers
-    remotePlayers.step(dt, t, { isFirstPerson: camMode === "walk" });
+    remotePlayers.step(dt, t, {
+      isFirstPerson: camMode === "walk",
+      interiorOrigin: WORLD_ORIGIN, // floor rooms already send world coordinates
+      visibleRooms: viewedFloorRooms(),
+    });
 
     // 6. Render frame
     if (splitView && camMode !== "walk") renderSplitView();
@@ -2971,7 +2977,8 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         z: walk.z,
         yaw: walk.yaw,
         mode: camMode === "walk" ? "walk" : "orbit",
-        interiorId: activeFloor > 0 ? `floor_${activeFloor}` : null,
+        // Only a walking player stands on a floor; browsing from outside puts them nowhere
+        room: camMode === "walk" ? floorRoom(walk.floor) : null,
       };
     },
     syncMultiplayerWelcome(players) {

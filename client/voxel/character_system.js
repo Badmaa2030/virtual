@@ -1307,6 +1307,9 @@ function drawRoundedPill(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+const NAMEPLATE_WORLD_H = 0.22;
+const nameplateParentScale = new THREE.Vector3();
+
 function createNameplateSprite(rawName) {
   if (typeof document === "undefined") {
     return null;
@@ -1382,9 +1385,8 @@ function createNameplateSprite(rawName) {
       tex.needsUpdate = true;
     }
 
-    const worldH = 0.22;
-    const worldW = worldH * (canvas.width / canvas.height);
-    sprite.scale.set(worldW, worldH, 1);
+    sprite.userData.aspect = canvas.width / canvas.height;
+    sprite.scale.set(NAMEPLATE_WORLD_H * sprite.userData.aspect, NAMEPLATE_WORLD_H, 1);
   }
 
   let currentRendered = null;
@@ -1629,9 +1631,33 @@ export class RemotePlayerManager {
     return this.peers.size;
   }
 
+  // Far-away views need bigger, always-visible name labels: height in world units, or null for normal
+  setNameplateWorldHeight(worldHeight) {
+    for (const peer of this.peers.values()) {
+      const plate = peer.nameplate;
+      if (!plate) continue;
+      let height = NAMEPLATE_WORLD_H;
+      if (worldHeight) {
+        plate.parent.getWorldScale(nameplateParentScale);
+        height = worldHeight / (nameplateParentScale.y || 1);
+      }
+      plate.scale.set(height * (plate.userData.aspect || 1), height, 1);
+      plate.material.depthTest = !worldHeight; // from far away, walls must not hide the name
+    }
+  }
+
+  // Re-gate already stepped peers, e.g. once per pane of a split view
+  setVisibleRooms(rooms) {
+    for (const peer of this.peers.values()) {
+      peer.rig.root.visible = rooms.has(peer.room);
+    }
+  }
+
   step(dt = 0.016, t = 0, ctx = {}) {
     const safeDt = Math.max(0.0005, Math.min(0.1, Number(dt) || 0.016));
     const localRoomId = ctx.localRoomId || null;
+    // When given, only peers whose room is in this set are drawn (e.g. the floor being viewed)
+    const visibleRooms = ctx.visibleRooms || null;
     const io = ctx.interiorOrigin || { x: 0, y: 520, z: 0 };
     const resolveRidePose = ctx.resolveRidePose || null;
     const getGroundHeight = ctx.getGroundHeight || null;
@@ -1650,7 +1676,11 @@ export class RemotePlayerManager {
       }
 
       // Visibility gating by room vs exterior
-      if (peer.room) {
+      if (visibleRooms) {
+        const vis = visibleRooms.has(peer.room);
+        peer.rig.root.visible = vis;
+        if (!vis) continue;
+      } else if (peer.room) {
         const vis = localRoomId === peer.room;
         peer.rig.root.visible = vis;
         if (!vis) continue;
