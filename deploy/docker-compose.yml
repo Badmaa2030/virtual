@@ -1,0 +1,31 @@
+# Runs on the Lightsail instance, from ~/virtual (the app source sits next to this file's folder).
+# SITE_HOST and the secrets come from ~/virtual/deploy/.env (never committed).
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: https://${SITE_HOST}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      CREATOR_HMAC_SECRET: ${CREATOR_HMAC_SECRET}
+    volumes:
+      # The world (everything people built) survives restarts and redeploys
+      - world:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - app
+
+volumes:
+  world:
+  caddy_data:
