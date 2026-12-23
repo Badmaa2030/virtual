@@ -182,7 +182,9 @@ function tryServeStaticFile(req: NodeIncomingReq, res: NodeServerRes, rootDir: s
   res.statusCode = 200;
   res.setHeader("content-type", MIME_BY_EXT[ext] || "application/octet-stream");
   res.setHeader("x-content-type-options", "nosniff");
-  if (ext === ".png" || ext === ".jpg" || ext === ".ico") {
+  if (ext === ".html") {
+    res.setHeader("cache-control", "no-store");
+  } else if (ext === ".png" || ext === ".jpg" || ext === ".ico") {
     res.setHeader("cache-control", "public, max-age=3600");
   }
   if (req.method === "HEAD") {
@@ -486,9 +488,7 @@ export async function startServer(customPort?: number) {
     }
   }
 
-  const isProd =
-    process.env.NODE_ENV === "production" ||
-    Boolean(process.env.K_SERVICE || process.env.APP_URL);
+  const isProd = process.env.NODE_ENV === "production";
   const distDir = path.join(__dirname, "dist");
   const publicDir = path.join(__dirname, "public");
 
@@ -550,6 +550,7 @@ export async function startServer(customPort?: number) {
     if (fs.existsSync(indexPath)) {
       res.statusCode = 200;
       res.setHeader("content-type", "text/html; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
       fs.createReadStream(indexPath).pipe(res as unknown as NodeJS.WritableStream);
       return;
     }
