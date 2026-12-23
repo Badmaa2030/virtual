@@ -1048,8 +1048,7 @@ body[data-mood="virtual"] .visit-floor-btn {
     gap: 5px;
   }
 
-  #recenter-btn > span,
-  .cam-avatar-btn > span:not(.avatar-swatch-dot) {
+  #recenter-btn > span {
     display: none;
   }
 
@@ -1076,7 +1075,6 @@ body[data-mood="virtual"] .visit-floor-btn {
   /* Phones show only what a first-time visitor needs: the open floors and Walk/Orbit */
   .floor-btn[data-floor="0"],
   #recenter-btn,
-  #avatar-btn,
   #split-btn,
   .dock-toggle-tab,
   .dock-sep {
