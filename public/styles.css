@@ -950,6 +950,62 @@ body[data-mood="virtual"] .visit-floor-btn {
   transform: scale(0.94);
 }
 
+.split-labels {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  pointer-events: none;
+}
+
+.split-labels[hidden] {
+  display: none;
+}
+
+.split-cell {
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.split-label {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.minimap {
+  position: fixed;
+  top: 112px; /* below the heading and the desktop "Esc to exit walk" hint */
+  left: max(20px, env(safe-area-inset-left, 20px));
+  z-index: 5;
+  width: 200px;
+  height: 160px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(15, 28, 18, 0.22);
+  pointer-events: none;
+}
+
+.minimap[hidden] {
+  display: none;
+}
+
+#split-btn.is-active {
+  background: var(--ink);
+  color: var(--white);
+}
+
 @media (max-width: 720px) {
   .tower-heading {
     top: max(12px, env(safe-area-inset-top, 12px));
@@ -993,6 +1049,29 @@ body[data-mood="virtual"] .visit-floor-btn {
   .explode-control,
   .mood-group {
     display: none;
+  }
+
+  /* Phones show only what a first-time visitor needs: the open floors and Walk/Orbit */
+  .floor-btn.is-locked,
+  .floor-btn[data-floor="0"],
+  #recenter-btn,
+  #avatar-btn,
+  #split-btn,
+  .dock-toggle-tab,
+  .dock-sep {
+    display: none;
+  }
+
+  .minimap {
+    top: calc(max(10px, env(safe-area-inset-top, 10px)) + 104px);
+    left: max(14px, env(safe-area-inset-left, 14px));
+    width: 132px;
+    height: 108px;
+  }
+
+  /* No toggle tab to keep in view: the closed panel leaves the screen entirely */
+  .tower-dock-wrap.is-collapsed {
+    transform: translateX(-50%) translateY(calc(100% + 24px));
   }
 
   .explode-control input[type="range"] {

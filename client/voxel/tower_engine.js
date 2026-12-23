@@ -1970,6 +1970,25 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
   let hoveredFloor = 0;
   let disposed = false;
 
+  // Split view (desktop): the four open floors cut away side by side, in reading order 2×2
+  const SPLIT_FLOORS = [13, 14, 1, 2];
+  const splitSize = new THREE.Vector2();
+  let splitView = false;
+  let splitZoom = 1;
+
+  // Walk mini map: a top-down camera just under the current floor's ceiling, drawn into the
+  // corner the app marks with minimapEl; the arrow shows where the player is and faces
+  const MINIMAP_CEILING_GAP = 0.2;
+  const ORBIT_FOV = camera.fov;
+  const minimapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, FLOOR_HEIGHT);
+  minimapCam.up.set(0, 0, -1); // north (-Z) at the top of the map
+  const minimapBoundsByFloor = new Map();
+  const MINIMAP_BACKGROUND = new THREE.Color("#e4ebe4"); // outside the floor plan
+  const savedClearColor = new THREE.Color();
+  const minimapMarker = createMinimapMarker();
+  scene.add(minimapMarker);
+  let minimapEl = null;
+
   // Elevator simulation state
   let elevCurrY = PODIUM_Y;
   let elevTargetY = PODIUM_Y;
@@ -2068,16 +2087,24 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       orbit.targetDist = explodeAmount > 0.1 ? 132 + explodeAmount * 56 : 112;
       orbit.targetPolar = explodeAmount > 0.1 ? 1.18 : 1.16;
     } else {
-      const f = activeFloor;
-      const spec = getFloorSpec(f);
-      const flObj = floors[f - 1];
-      const fy = getFloorElevation(f) + explodeAmount * (f - 1) * 5.2;
+      const framing = floorOrbitFraming(activeFloor);
       orbit.targetTx = 0;
-      orbit.targetTy = fy + 1.4;
+      orbit.targetTy = framing.ty;
       orbit.targetTz = 0.6;
-      orbit.targetDist = flObj?.isCustom ? 40 : spec.isOutdoor ? 32 : 34;
-      orbit.targetPolar = flObj?.isCustom ? 0.94 : spec.isOutdoor ? 0.96 : 1.02;
+      orbit.targetDist = framing.dist;
+      orbit.targetPolar = framing.polar;
     }
+  }
+
+  // Where the orbit camera looks at a single floor; shared by the single and split views
+  function floorOrbitFraming(f) {
+    const spec = getFloorSpec(f);
+    const flObj = floors[f - 1];
+    return {
+      ty: getFloorElevation(f) + explodeAmount * (f - 1) * 5.2 + 1.4,
+      dist: flObj?.isCustom ? 40 : spec.isOutdoor ? 32 : 34,
+      polar: flObj?.isCustom ? 0.94 : spec.isOutdoor ? 0.96 : 1.02,
+    };
   }
 
   function applyLightingPreset(mood) {
@@ -2112,12 +2139,13 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     callbacks.onLightingChange?.(currentMood);
   }
 
-  function syncFloorVisibility() {
+  // viewFloor: the floor being drawn; the split view draws each of its floors in turn
+  function syncFloorVisibility(viewFloor = activeFloor) {
     for (const fl of floors) {
       const f = fl.floor;
-      const isSelected = activeFloor === f;
-      const isFull = activeFloor === 0;
-      const hideAbove = camMode !== "walk" && !isFull && explodeAmount < 0.05 && f > activeFloor;
+      const isSelected = viewFloor === f;
+      const isFull = viewFloor === 0;
+      const hideAbove = camMode !== "walk" && !isFull && explodeAmount < 0.05 && f > viewFloor;
 
       fl.root.visible = !hideAbove;
 
@@ -2146,6 +2174,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       callbacks.onToast?.(`Floor ${clean} is not open — visit Floors 1, 2, 13, or 14.`);
       return;
     }
+    leaveSplitView();
     const prevFloor = camMode === "walk" ? walk.floor : activeFloor;
     activeFloor = clean;
 
@@ -2190,6 +2219,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
   }
 
   function enterWalkMode(floorNum) {
+    leaveSplitView();
     const candidate = floorNum || (activeFloor > 0 ? activeFloor : 1);
     const targetF = isVisitableFloor(candidate) ? candidate : 1;
     activeFloor = targetF;
@@ -2225,12 +2255,195 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   function setExplodeAmount(val) {
     explodeAmount = Math.max(0, Math.min(1, Number(val) || 0));
+    if (explodeAmount > 0.02) leaveSplitView();
     if (camMode === "walk" && explodeAmount > 0.02) {
       setMode("orbit");
     } else {
       frameOrbitForCurrentState();
       syncFloorVisibility();
     }
+  }
+
+  function setSplitView(on) {
+    if (!on) {
+      leaveSplitView();
+      return;
+    }
+    if (splitView) return;
+    if (camMode === "walk") setMode("orbit");
+    explodeAmount = 0;
+    activeFloor = 0;
+    splitView = true;
+    splitZoom = 1;
+    frameOrbitForCurrentState();
+    orbit.targetPolar = 1.02;
+    syncFloorVisibility();
+    hoveredFloor = 0;
+    callbacks.onHoverFloor?.(null, 0, 0);
+    callbacks.onFloorChange?.(0, null);
+    callbacks.onSplitViewChange?.(true);
+  }
+
+  function leaveSplitView() {
+    if (!splitView) return;
+    splitView = false;
+    callbacks.onSplitViewChange?.(false);
+  }
+
+  function splitFloorAt(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const col = clientX - rect.left < rect.width / 2 ? 0 : 1;
+    const row = clientY - rect.top < rect.height / 2 ? 0 : 1;
+    return SPLIT_FLOORS[row * 2 + col];
+  }
+
+  // Draws the scene once per open floor into its quarter of the canvas
+  function renderSplitView() {
+    renderer.getSize(splitSize);
+    const halfW = Math.floor(splitSize.x / 2);
+    const halfH = Math.floor(splitSize.y / 2);
+    camera.aspect = halfW / Math.max(1, halfH);
+    camera.updateProjectionMatrix();
+    renderer.setScissorTest(true);
+
+    SPLIT_FLOORS.forEach((floorNum, index) => {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      // WebGL viewports start at the bottom-left, so the top row sits at halfH
+      const x = col * halfW;
+      const y = (1 - row) * halfH;
+      renderer.setViewport(x, y, halfW, halfH);
+      renderer.setScissor(x, y, halfW, halfH);
+
+      syncFloorVisibility(floorNum);
+      const framing = floorOrbitFraming(floorNum);
+      const dist = framing.dist * splitZoom;
+      const sinP = Math.sin(orbit.polar);
+      camera.position.set(
+        dist * sinP * Math.sin(orbit.azimuth),
+        framing.ty + dist * Math.cos(orbit.polar),
+        0.6 + dist * sinP * Math.cos(orbit.azimuth),
+      );
+      camera.lookAt(0, framing.ty, 0.6);
+      renderer.render(scene, camera);
+    });
+
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, splitSize.x, splitSize.y);
+    camera.aspect = splitSize.x / Math.max(1, splitSize.y);
+    camera.updateProjectionMatrix();
+    syncFloorVisibility();
+  }
+
+  function createMinimapMarker() {
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 1);
+    arrowShape.lineTo(0.7, -0.7);
+    arrowShape.lineTo(0, -0.3);
+    arrowShape.lineTo(-0.7, -0.7);
+    arrowShape.closePath();
+    const onTop = { depthTest: false, depthWrite: false };
+    const ring = new THREE.Mesh(
+      new THREE.CircleGeometry(1.25, 24),
+      new THREE.MeshBasicMaterial({ color: "#ffffff", ...onTop }),
+    );
+    const arrow = new THREE.Mesh(
+      new THREE.ShapeGeometry(arrowShape),
+      new THREE.MeshBasicMaterial({ color: "#e8452c", ...onTop }),
+    );
+    arrow.position.z = 0.01;
+    // Shapes are drawn in XY; lay them flat with the arrow tip pointing to -Z (yaw 0)
+    const flat = new THREE.Group();
+    flat.rotation.x = -Math.PI / 2;
+    flat.add(ring, arrow);
+    const marker = new THREE.Group();
+    marker.add(flat);
+    marker.renderOrder = 999;
+    ring.renderOrder = 999;
+    arrow.renderOrder = 1000;
+    marker.visible = false;
+    return marker;
+  }
+
+  function minimapBounds(floorNum) {
+    if (!minimapBoundsByFloor.has(floorNum)) {
+      const poly = floors[floorNum - 1]?.footprintPoly;
+      let minX = -TOWER_W / 2;
+      let maxX = TOWER_W / 2;
+      let minZ = -TOWER_D / 2;
+      let maxZ = TOWER_D / 2;
+      if (poly?.length) {
+        minX = Math.min(...poly.map(([x]) => x));
+        maxX = Math.max(...poly.map(([x]) => x));
+        minZ = Math.min(...poly.map(([, z]) => z));
+        maxZ = Math.max(...poly.map(([, z]) => z));
+      }
+      const margin = 1;
+      minimapBoundsByFloor.set(floorNum, {
+        cx: (minX + maxX) / 2,
+        cz: (minZ + maxZ) / 2,
+        w: maxX - minX + margin * 2,
+        d: maxZ - minZ + margin * 2,
+      });
+    }
+    return minimapBoundsByFloor.get(floorNum);
+  }
+
+  function renderMinimap() {
+    const rect = minimapEl.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    if (w < 8 || h < 8) return;
+    renderer.getSize(splitSize);
+    const x = Math.round(rect.left - canvasRect.left);
+    const y = Math.round(splitSize.y - (rect.top - canvasRect.top) - h); // WebGL counts from the bottom
+
+    const bounds = minimapBounds(walk.floor);
+    const aspect = w / h;
+    let halfW = bounds.w / 2;
+    let halfH = bounds.d / 2;
+    if (halfW / halfH > aspect) halfH = halfW / aspect;
+    else halfW = halfH * aspect;
+    minimapCam.left = -halfW;
+    minimapCam.right = halfW;
+    minimapCam.top = halfH;
+    minimapCam.bottom = -halfH;
+    minimapCam.updateProjectionMatrix();
+
+    const floorBaseY = floors[walk.floor - 1].root.position.y;
+    const camY = floorBaseY + FLOOR_HEIGHT - SLAB_THICKNESS - MINIMAP_CEILING_GAP;
+    minimapCam.position.set(bounds.cx, camY, bounds.cz);
+    minimapCam.lookAt(bounds.cx, camY - 1, bounds.cz);
+
+    minimapMarker.position.set(walk.x, floorBaseY + 0.3, walk.z);
+    minimapMarker.rotation.y = walk.yaw;
+    minimapMarker.scale.setScalar(Math.max(bounds.w, bounds.d) / 18);
+    minimapMarker.visible = true;
+
+    // Reuse this frame's shadow map instead of rendering it a second time
+    const shadowAutoUpdate = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.getClearColor(savedClearColor);
+    const savedClearAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(MINIMAP_BACKGROUND, 1);
+    renderer.setScissorTest(true);
+    renderer.setViewport(x, y, w, h);
+    renderer.setScissor(x, y, w, h);
+    renderer.render(scene, minimapCam);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, splitSize.x, splitSize.y);
+    renderer.shadowMap.autoUpdate = shadowAutoUpdate;
+    renderer.setClearColor(savedClearColor, savedClearAlpha);
+    minimapMarker.visible = false;
+  }
+
+  // Portrait phones are narrow: widen the walk camera so about 60° is visible side to side
+  function walkFov(aspect) {
+    const MAX_FOV = 90;
+    const wantedHorizontal = THREE.MathUtils.degToRad(60);
+    const vertical = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(wantedHorizontal / 2) / aspect));
+    return Math.max(ORBIT_FOV, Math.min(MAX_FOV, vertical));
   }
 
   function resetCamera() {
@@ -2369,7 +2582,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     }
 
     // Hover floor preview in Full / Exploded view (throttled)
-    if (camMode !== "walk" && (activeFloor === 0 || explodeAmount > 0.1)) {
+    if (!splitView && camMode !== "walk" && (activeFloor === 0 || explodeAmount > 0.1)) {
       const now = performance.now();
       if (now - lastHoverCheckMs > 60) {
         lastHoverCheckMs = now;
@@ -2416,7 +2629,11 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     canvas.releasePointerCapture?.(e.pointerId);
     const wasClick = dragging && !dragMoved;
     dragging = false;
-    if (wasClick && camMode !== "walk") {
+    if (wasClick && splitView) {
+      const picked = splitFloorAt(e.clientX, e.clientY);
+      setActiveFloor(picked);
+      callbacks.onToast?.(`Floor ${picked} · ${getFloorSpec(picked).name}`);
+    } else if (wasClick && camMode !== "walk") {
       updatePointerNdc(e.clientX, e.clientY);
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(pickTargets, false);
@@ -2439,6 +2656,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
   function onWheel(e) {
     if (camMode === "walk") return;
     e.preventDefault();
+    if (splitView) {
+      splitZoom = Math.max(0.6, Math.min(1.8, splitZoom + e.deltaY * 0.0012));
+      return;
+    }
     const minDist = activeFloor === 0 ? 44 : 14;
     const maxDist = activeFloor === 0 ? 220 : 78;
     orbit.targetDist = Math.max(minDist, Math.min(maxDist, orbit.targetDist + e.deltaY * 0.065));
@@ -2648,6 +2869,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         }
       }
 
+      const fov = walkFov(camera.aspect);
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+
       const bob = Math.sin(walk.bobPhase) * 0.032;
       camera.position.set(walk.x, walk.y + EYE_HEIGHT + bob, walk.z);
       camera.rotation.order = "YXZ";
@@ -2672,6 +2899,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         callbacks.onInteractionPromptChange?.(prompt);
       }
     } else {
+      if (camera.fov !== ORBIT_FOV) {
+        camera.fov = ORBIT_FOV;
+        camera.updateProjectionMatrix();
+      }
       if (walk.activePrompt) {
         walk.activePrompt = null;
         callbacks.onInteractionPromptChange?.(null);
@@ -2696,7 +2927,9 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     remotePlayers.step(dt, t, { isFirstPerson: camMode === "walk" });
 
     // 6. Render frame
-    renderer.render(scene, camera);
+    if (splitView && camMode !== "walk") renderSplitView();
+    else renderer.render(scene, camera);
+    if (camMode === "walk" && minimapEl && !minimapEl.hidden) renderMinimap();
 
     if (isSoftwareGl) afterDraw(tick);
     else frameId = requestAnimationFrame(tick);
@@ -2712,6 +2945,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     getMode: () => camMode,
     isFirstPerson: () => camMode === "walk",
     setExplodeAmount,
+    setSplitView,
+    setMinimapElement(el) {
+      minimapEl = el || null;
+    },
+    isSplitView: () => splitView,
+    getSplitFloors: () => SPLIT_FLOORS,
     setLightingMood: applyLightingPreset,
     getLightingMood: () => currentMood,
     resetCamera,

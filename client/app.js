@@ -24,6 +24,8 @@ const withPortalName = (app) => (portalName ? { ...app, name: portalName } : app
 const camOrbitBtn = document.getElementById("cam-orbit-btn");
 const camWalkBtn = document.getElementById("cam-walk-btn");
 const recenterBtn = document.getElementById("recenter-btn");
+const splitBtn = document.getElementById("split-btn");
+const splitLabels = document.getElementById("split-labels");
 const avatarBtn = document.getElementById("avatar-btn");
 const avatarSwatchDot = document.getElementById("avatar-swatch-dot");
 const onlinePill = document.getElementById("online-pill");
@@ -42,6 +44,7 @@ const interactLabelEl = document.getElementById("interact-label");
 
 const walkJoystick = document.getElementById("walk-joystick");
 const emoteBar = document.getElementById("emote-bar");
+const minimap = document.getElementById("minimap");
 const walkJoystickKnob = document.getElementById("walk-joystick-knob");
 const walkJoyUp = document.getElementById("walk-joy-up");
 const walkJoyDown = document.getElementById("walk-joy-down");
@@ -103,8 +106,9 @@ function syncWalkUI() {
     walkEscHintBtn.hidden = !isWalk || isMobileViewport();
   }
   // Phones: walking needs the whole screen and the joystick, not the floor panel
-  if (isWalk && isMobileViewport()) setDockExpanded(false);
+  if (isMobileViewport()) setDockExpanded(!isWalk);
   if (emoteBar) emoteBar.hidden = !isWalk;
+  if (minimap) minimap.hidden = !isWalk;
   if (walkJoystick) {
     walkJoystick.hidden = !(isWalk && isMobileViewport());
     if (walkJoystick.hidden) resetWalkJoystick();
@@ -123,7 +127,9 @@ function syncFloorUI(floorNum, spec) {
 
   if (floorNum === 0 || !spec) {
     if (floorReadoutEl) floorReadoutEl.textContent = "4 Open Floors · 1, 2, 13 & 14";
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "17-Story Tower";
+    if (dockFloorTitleEl) {
+      dockFloorTitleEl.textContent = isMobileViewport() ? "👇 Давхраа сонгоод дотор нь алхаарай" : "17-Story Tower";
+    }
     if (dockFloorDescEl) dockFloorDescEl.textContent = "Visit Floors 1, 2, 13, or 14";
     if (visitFloorBtn) visitFloorBtn.hidden = true;
   } else {
@@ -178,9 +184,19 @@ const engine = createTowerWorldEngine(worldCanvas, {
   onToast(msg) {
     showToast(msg);
   },
+  onSplitViewChange(isSplit) {
+    splitBtn?.classList.toggle("is-active", isSplit);
+    splitBtn?.setAttribute("aria-pressed", isSplit ? "true" : "false");
+    if (splitLabels) splitLabels.hidden = !isSplit;
+    if (!isSplit) return;
+    document.querySelectorAll(".floor-btn").forEach((btn) => btn.classList.remove("is-active"));
+    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "4 Floors at once";
+    if (dockFloorDescEl) dockFloorDescEl.textContent = "Click a floor to open it";
+  },
 });
 
 window.__geminIslandEngine = engine;
+engine.setMinimapElement(minimap);
 window.__geminIslandCam = () => engine.getCameraState();
 
 // Dynamically populate Floor 1..17 buttons
@@ -216,6 +232,23 @@ if (floorButtonsList) {
     floorButtonsList.appendChild(btn);
   });
 }
+
+if (splitLabels) {
+  engine.getSplitFloors().forEach((floorNum) => {
+    const spec = floorSpecs[floorNum - 1];
+    const cell = document.createElement("div");
+    cell.className = "split-cell";
+    const label = document.createElement("span");
+    label.className = "split-label";
+    label.textContent = `Floor ${spec.floor} · ${spec.name}`;
+    cell.appendChild(label);
+    splitLabels.appendChild(cell);
+  });
+}
+
+splitBtn?.addEventListener("click", () => {
+  engine.setSplitView(!engine.isSplitView());
+});
 
 allFloorsBtn?.addEventListener("click", () => {
   engine.setActiveFloor(0);
@@ -263,9 +296,6 @@ function setDockExpanded(expanded) {
 }
 
 dockToggleBtn?.addEventListener("click", () => setDockExpanded(!dockExpanded));
-
-// Phones: the floor panel starts closed so the world fills the screen
-if (isMobileViewport()) setDockExpanded(false);
 
 camOrbitBtn?.addEventListener("click", () => {
   engine.setMode("orbit");
