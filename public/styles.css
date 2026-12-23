@@ -398,6 +398,28 @@ body[data-mood="virtual"] .visit-floor-btn {
   box-shadow: inset 0 -2px 0 #d9a640;
 }
 
+/* Open floors read as "13-р давхар" with the floor's short name under it */
+.floor-buttons-list .floor-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 12px;
+  line-height: 1.15;
+}
+
+.floor-btn-cap {
+  font-size: 0.68rem;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.floor-btn[data-floor="0"] {
+  min-height: 44px;
+}
+
 .floor-btn.is-locked {
   opacity: 0.36;
   cursor: not-allowed;
@@ -1052,7 +1074,6 @@ body[data-mood="virtual"] .visit-floor-btn {
   }
 
   /* Phones show only what a first-time visitor needs: the open floors and Walk/Orbit */
-  .floor-btn.is-locked,
   .floor-btn[data-floor="0"],
   #recenter-btn,
   #avatar-btn,
@@ -1067,6 +1088,25 @@ body[data-mood="virtual"] .visit-floor-btn {
     left: max(14px, env(safe-area-inset-left, 14px));
     width: 132px;
     height: 108px;
+  }
+
+  /* Walking on a phone: the panel shrinks to the floor buttons, the joystick sits above it */
+  body.is-walking .dock-meta-row {
+    display: none;
+  }
+
+  .floor-buttons-list {
+    justify-content: space-between;
+  }
+
+  .floor-buttons-list .floor-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 2px;
+  }
+
+  .floor-btn-num {
+    font-size: 0.76rem;
   }
 
   /* No toggle tab to keep in view: the closed panel leaves the screen entirely */

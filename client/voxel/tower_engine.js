@@ -2171,7 +2171,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
   function setActiveFloor(floorNum, { walkInto = false, fromElevator = false } = {}) {
     const clean = Math.max(0, Math.min(FLOOR_COUNT, Math.round(floorNum || 0)));
     if (clean > 0 && !isVisitableFloor(clean)) {
-      callbacks.onToast?.(`Floor ${clean} is not open — visit Floors 1, 2, 13, or 14.`);
+      callbacks.onToast?.(`${clean}-р давхар хаалттай · 1, 2, 13, 14-р давхарт зочилно уу`);
       return;
     }
     leaveSplitView();
@@ -2508,7 +2508,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       return {
         kind: "elevator",
         keyHint: "E",
-        label: nextF === 1 ? "Ride Lift to Lobby (F1)" : `Ride Lift to Floor ${nextF}`,
+        label: nextF === 1 ? "Лифтээр лобби руу (1-р давхар)" : `Лифтээр ${nextF}-р давхар руу`,
         destFloor: nextF,
       };
     }
@@ -2535,11 +2535,11 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     if (!p) return;
     if (p.kind === "elevator") {
       setActiveFloor(p.destFloor, { fromElevator: true });
-      callbacks.onToast?.(`Riding glass elevator to Floor ${p.destFloor} · ${getFloorSpec(p.destFloor).name}`);
+      callbacks.onToast?.(`Лифтээр ${p.destFloor}-р давхар руу явж байна · ${getFloorSpec(p.destFloor).name}`);
     } else if (p.kind === "stair") {
       setActiveFloor(p.destFloor);
       playSound("page");
-      callbacks.onToast?.(`Floor ${p.destFloor} · ${getFloorSpec(p.destFloor).name}`);
+      callbacks.onToast?.(`${p.destFloor}-р давхар · ${getFloorSpec(p.destFloor).name}`);
     } else if (p.kind === "prop") {
       playSound(p.soundKind || "chime");
       callbacks.onToast?.(p.message);
@@ -2598,7 +2598,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
             hitFloor > 0
               ? {
                   ...getFloorSpec(hitFloor),
-                  tagline: canVisit ? getFloorSpec(hitFloor).tagline : "Not open for visits",
+                  tagline: canVisit ? getFloorSpec(hitFloor).tagline : "Зочлох боломжгүй",
                   locked: !canVisit,
                 }
               : null,
@@ -2610,7 +2610,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
           callbacks.onHoverFloor?.(
             {
               ...getFloorSpec(hitFloor),
-              tagline: canVisit ? getFloorSpec(hitFloor).tagline : "Not open for visits",
+              tagline: canVisit ? getFloorSpec(hitFloor).tagline : "Зочлох боломжгүй",
               locked: !canVisit,
             },
             e.clientX,
@@ -2632,7 +2632,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     if (wasClick && splitView) {
       const picked = splitFloorAt(e.clientX, e.clientY);
       setActiveFloor(picked);
-      callbacks.onToast?.(`Floor ${picked} · ${getFloorSpec(picked).name}`);
+      callbacks.onToast?.(`${picked}-р давхар · ${getFloorSpec(picked).name}`);
     } else if (wasClick && camMode !== "walk") {
       updatePointerNdc(e.clientX, e.clientY);
       raycaster.setFromCamera(pointerNdc, camera);
@@ -2641,12 +2641,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         const picked = hits[0].object.userData.pickFloor;
         if (picked >= 1 && picked <= FLOOR_COUNT) {
           if (!isVisitableFloor(picked)) {
-            callbacks.onToast?.(`Floor ${picked} is not open — visit Floors 1, 2, 13, or 14.`);
+            callbacks.onToast?.(`${picked}-р давхар хаалттай · 1, 2, 13, 14-р давхарт зочилно уу`);
           } else if (picked !== activeFloor) {
             setActiveFloor(picked);
-            callbacks.onToast?.(`Floor ${picked} · ${getFloorSpec(picked).name}`);
+            callbacks.onToast?.(`${picked}-р давхар · ${getFloorSpec(picked).name}`);
           } else {
-            callbacks.onToast?.(`Floor ${picked} · ${getFloorSpec(picked).tagline}`);
+            callbacks.onToast?.(`${picked}-р давхар · ${getFloorSpec(picked).tagline}`);
           }
         }
       }
