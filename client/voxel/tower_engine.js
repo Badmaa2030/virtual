@@ -1974,7 +1974,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   // Split view (desktop): the four open floors cut away side by side, in reading order 2×2
   const SPLIT_FLOORS = [13, 14, 1, 2];
-  const SPLIT_NAME_HEIGHT_PX = 28; // names stay readable although each floor is drawn small
+  const ORBIT_NAME_HEIGHT_PX = 28; // names stay readable although the floor is seen from far away
   const splitSize = new THREE.Vector2();
   let splitView = false;
   let splitZoom = 1;
@@ -2304,6 +2304,14 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     return new Set();
   }
 
+  // Seen from outside, a floor is far away: size names for the screen instead of the world
+  function orbitNameplateHeight() {
+    if (camMode === "walk" || activeFloor === 0) return null;
+    renderer.getSize(splitSize);
+    const visibleWorldHeight = 2 * orbit.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    return (ORBIT_NAME_HEIGHT_PX / Math.max(1, splitSize.y)) * visibleWorldHeight;
+  }
+
   function splitFloorAt(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const col = clientX - rect.left < rect.width / 2 ? 0 : 1;
@@ -2341,7 +2349,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       );
       camera.lookAt(0, framing.ty, 0.6);
       const visibleWorldHeight = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      remotePlayers.setNameplateWorldHeight((SPLIT_NAME_HEIGHT_PX / halfH) * visibleWorldHeight);
+      remotePlayers.setNameplateWorldHeight((ORBIT_NAME_HEIGHT_PX / halfH) * visibleWorldHeight);
       renderer.render(scene, camera);
     });
     remotePlayers.setNameplateWorldHeight(null);
@@ -2933,8 +2941,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     });
 
     // 6. Render frame
-    if (splitView && camMode !== "walk") renderSplitView();
-    else renderer.render(scene, camera);
+    if (splitView && camMode !== "walk") {
+      renderSplitView();
+    } else {
+      remotePlayers.setNameplateWorldHeight(orbitNameplateHeight());
+      renderer.render(scene, camera);
+    }
     if (camMode === "walk" && minimapEl && !minimapEl.hidden) renderMinimap();
 
     if (isSoftwareGl) afterDraw(tick);
