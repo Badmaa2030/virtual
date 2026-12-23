@@ -1,0 +1,5 @@
+# HTTPS certificate is issued automatically for SITE_HOST; WebSocket (/ws) is proxied as-is.
+{$SITE_HOST} {
+	encode gzip
+	reverse_proxy app:3000
+}

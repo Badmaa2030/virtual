@@ -116,6 +116,13 @@ export function isAllowedAppletOrigin(origin: string): boolean {
     return false;
   }
   if (ALLOWED_STATIC_ORIGINS.has(origin)) return true;
+  // Self-hosted deployments (e.g. Lightsail): comma-separated exact origins,
+  // ALLOWED_ORIGINS=https://virtual.example.com,http://localhost:3000
+  const extraOrigins = (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (extraOrigins.includes(origin)) return true;
   try {
     const parsed = new URL(origin);
     if (parsed.protocol !== "https:") {
