@@ -15,11 +15,11 @@ import {
 const BACK_MOUNTED_GEAR = new Set(["backpack", "cape", "wings", "guitar", "jetpack"]);
 
 const CATEGORIES = [
-  { id: "head", label: "Head" },
-  { id: "hat", label: "Hat" },
-  { id: "face", label: "Face" },
-  { id: "outfit", label: "Outfit" },
-  { id: "gear", label: "Gear" },
+  { id: "head", label: "Үс" },
+  { id: "hat", label: "Малгай" },
+  { id: "face", label: "Нүүр" },
+  { id: "outfit", label: "Хувцас" },
+  { id: "gear", label: "Нэмэлт" },
 ];
 
 function createPedestalShadowTexture() {
@@ -63,7 +63,7 @@ export function createCharacterBuilderController({
   dialogEl.innerHTML = `
     <div class="cb-shell">
       <div class="cb-stage">
-        <canvas class="cb-preview-canvas" aria-label="3D character preview"></canvas>
+        <canvas class="cb-preview-canvas" aria-label="Дүрийн 3D харагдац"></canvas>
       </div>
       <div class="cb-panel">
         <div class="cb-top-row">
@@ -72,18 +72,18 @@ export function createCharacterBuilderController({
             id="cb-name-input"
             name="characterName"
             class="cb-name-input"
-            placeholder="Name"
+            placeholder="Нэр"
             maxlength="16"
-            aria-label="Character name"
+            aria-label="Дүрийн нэр"
             autocomplete="off"
             spellcheck="false"
           />
-          <button type="button" class="cb-close-btn" aria-label="Close">&times;</button>
+          <button type="button" class="cb-close-btn" aria-label="Хаах">&times;</button>
         </div>
-        <div class="cb-tabs" role="tablist" aria-label="Appearance categories"></div>
+        <div class="cb-tabs" role="tablist" aria-label="Төрөл"></div>
         <div class="cb-body"></div>
         <div class="cb-footer">
-          <button type="button" class="cb-btn cb-btn-secondary" data-cb-action="randomize" aria-label="Randomize">
+          <button type="button" class="cb-btn cb-btn-secondary" data-cb-action="randomize" aria-label="Санамсаргүй">
             <svg class="cb-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="18" height="18" rx="4" />
               <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" />
@@ -92,13 +92,13 @@ export function createCharacterBuilderController({
               <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" />
               <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" />
             </svg>
-            <span>Randomize</span>
+            <span>Санамсаргүй</span>
           </button>
-          <button type="button" class="cb-btn cb-btn-secondary" data-cb-action="wave" aria-label="Wave">
-            <span>Wave</span>
+          <button type="button" class="cb-btn cb-btn-secondary" data-cb-action="wave" aria-label="Даллах">
+            <span>Даллах</span>
           </button>
           <button type="button" class="cb-btn cb-btn-primary" data-cb-action="save">
-            <span>Save</span>
+            <span>Хадгалах</span>
           </button>
         </div>
       </div>
@@ -440,7 +440,7 @@ export function createCharacterBuilderController({
       btn.type = "button";
       btn.className = "cb-swatch" + (isAct ? " is-active" : "");
       btn.style.backgroundColor = hex;
-      btn.setAttribute("aria-label", `Color ${i + 1}`);
+      btn.setAttribute("aria-label", `Өнгө ${i + 1}`);
       btn.setAttribute("aria-pressed", isAct ? "true" : "false");
       btn.addEventListener("click", () => onSelect(hex));
       wrap.appendChild(btn);

@@ -77,8 +77,8 @@ function isMobileViewport() {
 
 function walkHint() {
   return isMobileViewport()
-    ? "Use the joystick to walk · Drag the screen to look · Tap the button at elevator or props"
-    : "Use WASD / Arrows to walk · Drag to look · Press E at elevator or props";
+    ? "Joystick-оор алхаж, дэлгэцийг чирж эргэн тойрноо харна · Давхар солих бол доорх товчийг дарна"
+    : "WASD / сумаар алхаж, хулганаар чирж харна · Лифт, эд зүйлийн дэргэд E дарна · Доорх товчоор давхар солино";
 }
 
 function resetWalkJoystick() {
@@ -105,8 +105,8 @@ function syncWalkUI() {
   if (walkEscHintBtn) {
     walkEscHintBtn.hidden = !isWalk || isMobileViewport();
   }
-  // Phones: walking needs the whole screen and the joystick, not the floor panel
-  if (isMobileViewport()) setDockExpanded(!isWalk);
+  // Phones keep only the floor buttons while walking, so switching floors stays one tap away
+  document.body.classList.toggle("is-walking", isWalk);
   if (emoteBar) emoteBar.hidden = !isWalk;
   if (minimap) minimap.hidden = !isWalk;
   if (walkJoystick) {
@@ -126,19 +126,17 @@ function syncFloorUI(floorNum, spec) {
   });
 
   if (floorNum === 0 || !spec) {
-    if (floorReadoutEl) floorReadoutEl.textContent = "4 Open Floors · 1, 2, 13 & 14";
-    if (dockFloorTitleEl) {
-      dockFloorTitleEl.textContent = isMobileViewport() ? "👇 Давхраа сонгоод дотор нь алхаарай" : "17-Story Tower";
-    }
-    if (dockFloorDescEl) dockFloorDescEl.textContent = "Visit Floors 1, 2, 13, or 14";
+    if (floorReadoutEl) floorReadoutEl.textContent = "Нээлттэй 4 давхар · 1, 2, 13, 14";
+    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "👇 Давхраа сонгоод дотор нь алхаарай";
+    if (dockFloorDescEl) dockFloorDescEl.textContent = "1, 2, 13, 14-р давхарт зочлох боломжтой";
     if (visitFloorBtn) visitFloorBtn.hidden = true;
   } else {
-    if (floorReadoutEl) floorReadoutEl.textContent = `Floor ${spec.floor} · ${spec.name}`;
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = `Floor ${spec.floor}: ${spec.name}`;
+    if (floorReadoutEl) floorReadoutEl.textContent = `${spec.floor}-р давхар · ${spec.name}`;
+    if (dockFloorTitleEl) dockFloorTitleEl.textContent = `${spec.floor}-р давхар: ${spec.name}`;
     if (dockFloorDescEl) dockFloorDescEl.textContent = spec.tagline;
     if (visitFloorBtn) {
       visitFloorBtn.hidden = false;
-      visitFloorBtn.textContent = currentMode === "walk" ? "Exit to Orbit" : "Walk Inside";
+      visitFloorBtn.textContent = currentMode === "walk" ? "Гаднаас харах" : "Дотор нь алхах";
     }
   }
 }
@@ -159,7 +157,8 @@ const engine = createTowerWorldEngine(worldCanvas, {
       hoverCard.hidden = true;
       return;
     }
-    hoverName.textContent = `Floor ${spec.floor} · ${spec.name}`;
+    // Closed floors only have their English placeholder names, so they show the number alone
+    hoverName.textContent = spec.locked ? `${spec.floor}-р давхар` : `${spec.floor}-р давхар · ${spec.name}`;
     hoverStatus.textContent = spec.tagline;
     hoverCard.style.left = `${clientX}px`;
     hoverCard.style.top = `${clientY}px`;
@@ -172,7 +171,7 @@ const engine = createTowerWorldEngine(worldCanvas, {
       return;
     }
     if (interactKeyEl) interactKeyEl.textContent = promptInfo.keyHint || "E";
-    if (interactLabelEl) interactLabelEl.textContent = promptInfo.label || "Interact";
+    if (interactLabelEl) interactLabelEl.textContent = promptInfo.label || "Үйлдэл";
     interactPromptBtn.hidden = false;
   },
   onLightingChange(mood) {
@@ -190,8 +189,8 @@ const engine = createTowerWorldEngine(worldCanvas, {
     if (splitLabels) splitLabels.hidden = !isSplit;
     if (!isSplit) return;
     document.querySelectorAll(".floor-btn").forEach((btn) => btn.classList.remove("is-active"));
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "4 Floors at once";
-    if (dockFloorDescEl) dockFloorDescEl.textContent = "Click a floor to open it";
+    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "4 давхрыг зэрэг харж байна";
+    if (dockFloorDescEl) dockFloorDescEl.textContent = "Аль нэг давхар дээр дарж нээнэ";
   },
 });
 
@@ -199,36 +198,37 @@ window.__geminIslandEngine = engine;
 engine.setMinimapElement(minimap);
 window.__geminIslandCam = () => engine.getCameraState();
 
-// Dynamically populate Floor 1..17 buttons
+// One button per open floor (1, 2, 13, 14): the number with the floor's short name under it
 const floorSpecs = engine.getFloors();
 if (floorButtonsList) {
   floorSpecs.forEach((spec) => {
+    if (!spec.featured) return;
     const btn = document.createElement("button");
-    const isOpen = Boolean(spec.featured);
     btn.type = "button";
-    btn.className = isOpen ? "floor-btn is-featured" : "floor-btn is-locked";
+    btn.className = "floor-btn is-featured";
     btn.dataset.floor = String(spec.floor);
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", "false");
-    btn.disabled = !isOpen;
-    btn.title = isOpen
-      ? `Floor ${spec.floor}: ${spec.name}`
-      : `Floor ${spec.floor} (Not open for visits)`;
-    btn.textContent = String(spec.floor);
-    if (isOpen) {
-      btn.addEventListener("click", () => {
-        if (currentMode === "walk" && spec.floor !== activeFloor) {
-          engine.setActiveFloor(spec.floor, { fromElevator: true });
-          showToast(`Elevator gliding to Floor ${spec.floor} · ${spec.name}`);
-        } else {
-          engine.setActiveFloor(spec.floor);
-          if (explodeSlider && Number(explodeSlider.value) > 0 && currentMode === "walk") {
-            explodeSlider.value = "0";
-            engine.setExplodeAmount(0);
-          }
+    btn.title = `${spec.floor}-р давхар: ${spec.name}`;
+    const numberEl = document.createElement("span");
+    numberEl.className = "floor-btn-num";
+    numberEl.textContent = `${spec.floor}-р давхар`;
+    const captionEl = document.createElement("span");
+    captionEl.className = "floor-btn-cap";
+    captionEl.textContent = spec.short;
+    btn.append(numberEl, captionEl);
+    btn.addEventListener("click", () => {
+      if (currentMode === "walk" && spec.floor !== activeFloor) {
+        engine.setActiveFloor(spec.floor, { fromElevator: true });
+        showToast(`Лифтээр ${spec.floor}-р давхар руу явж байна · ${spec.name}`);
+      } else {
+        engine.setActiveFloor(spec.floor);
+        if (explodeSlider && Number(explodeSlider.value) > 0 && currentMode === "walk") {
+          explodeSlider.value = "0";
+          engine.setExplodeAmount(0);
         }
-      });
-    }
+      }
+    });
     floorButtonsList.appendChild(btn);
   });
 }
@@ -240,7 +240,7 @@ if (splitLabels) {
     cell.className = "split-cell";
     const label = document.createElement("span");
     label.className = "split-label";
-    label.textContent = `Floor ${spec.floor} · ${spec.name}`;
+    label.textContent = `${spec.floor}-р давхар · ${spec.name}`;
     cell.appendChild(label);
     splitLabels.appendChild(cell);
   });
@@ -291,7 +291,7 @@ function setDockExpanded(expanded) {
   dockWrap?.classList.toggle("is-collapsed", !dockExpanded);
   dockToggleBtn?.setAttribute("aria-expanded", dockExpanded ? "true" : "false");
   if (dockToggleLabel) {
-    dockToggleLabel.textContent = dockExpanded ? "Hide Floors" : "Show Floors";
+    dockToggleLabel.textContent = dockExpanded ? "Давхруудыг нуух" : "Давхруудыг харуулах";
   }
 }
 

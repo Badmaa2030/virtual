@@ -1559,8 +1559,8 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     floor: 1,
     x: cafeMidX,
     z: cafeMidZ - 1.1,
-    label: "Visit Segafredo Espresso",
-    message: "Segafredo Espresso · Ground-floor Italian coffee bar with direct street entrance.",
+    label: "Segafredo кофе шоп",
+    message: "Segafredo Espresso · Гудамжнаас шууд ордог итали кофе шоп.",
     soundKind: "steam",
   });
 
@@ -1681,8 +1681,8 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   const [recIntX, recIntZ] = recToWorld(recCenterLX, recDeskLZ + 1.35);
   interactives.push({
     floor: 1, x: recIntX, z: recIntZ,
-    label: "Check in at Reception",
-    message: "Central Park Office Center · Reception welcomes you to Floors 1, 2, 13 & 14.",
+    label: "Хүлээн авахад мэндлэх",
+    message: "Central Park оффис төв · 1, 2, 13, 14-р давхарт тавтай морил.",
     soundKind: "chime",
   });
 
@@ -2464,8 +2464,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   colliders.push({ x: crateX, z: crateZ, hw: 0.42, hd: 0.18 });
   interactives.push({
     floor: 2, x: recDeskX - 0.85, z: recDeskZ,
-    label: "Greet 2nd Floor Reception",
-    message: "TechPack Group · Welcome! Straight ahead to Dressing Room, right to Open Studio, Conference & Kitchen.",
+    label: "2-р давхрын хүлээн авахад мэндлэх",
+    message: "TechPack Group · Тавтай морил! Чигээрээ хувцас солих өрөө, баруун тийш нээлттэй оффис, хурлын өрөө, гал тогоо.",
     soundKind: "chime",
   });
 
@@ -3034,8 +3034,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
 
     interactives.push({
       floor: 2, x: px(800), z: pz(172),
-      label: "Brew Tea or Coffee",
-      message: "TechPack 2nd Floor Tea Room · Fresh coffee, warm fluted oak and sunlit high-top seating.",
+      label: "Цай, кофе чанах",
+      message: "TechPack 2-р давхрын цайны өрөө · Шинэхэн кофе, нарлаг өндөр ширээ.",
       soundKind: "steam",
     });
   }
@@ -3834,8 +3834,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   addBox(root, px(716.2), 0.35, pz(504), 0.012, 0.90, 0.014, f2WireMat, { cast: false });
   f2Interactives.push({
     floor: 2, x: px(740), z: pz(504),
-    label: "Throw a dart",
-    message: "Bullseye! Right on the TechPack 2nd Floor pink-ring target board.",
+    label: "Дартс шидэх",
+    message: "Яг голд нь! 2-р давхрын дартсны самбарт оновчтой шидлээ.",
     soundKind: "chime",
   });
   // Remaining potted plant near bottom-left angled desk run (red-marked plants at Reception, Col #1 & NW corner removed)
@@ -4507,8 +4507,8 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   addSignPlane(root, 2.8, 1.08, tp13Tex, 1.73, 1.78, -7.8, Math.PI * 0.5, true);
   interactives.push({
     floor: 13, x: 3.15, z: -7.8,
-    label: "TechPack Welcome Wall",
-    message: "Welcome to TechPack · MCS Software Group (13th Floor).",
+    label: "TechPack мэндчилгээний хана",
+    message: "TechPack · MCS Software Group-д тавтай морил (13-р давхар).",
     soundKind: "chime",
   });
 
@@ -4616,8 +4616,8 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   colliders.push({ x: fbX, z: fbZ, hw: 0.55, hd: 0.85 });
   interactives.push({
     floor: 13, x: fbX - 1.1, z: fbZ,
-    label: "Play Foosball",
-    message: "Goal! Quick break at the 13th Floor TechPack Software Group foosball table.",
+    label: "Ширээний хөл бөмбөг тоглох",
+    message: "Гоол! 13-р давхрын хөл бөмбөгийн ширээнд богино завсарлага.",
     soundKind: "arcade",
   });
 
@@ -4745,8 +4745,8 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   colliders.push({ x: -14.52, z: barMidZ, hw: 0.30, hd: 1.85 });
   interactives.push({
     floor: 13, x: dtX, z: dtZ + 1.45,
-    label: "Grab Coffee",
-    message: "Fresh coffee and lunch break in the 13th Floor TechPack kitchen!",
+    label: "Кофе авах",
+    message: "13-р давхрын гал тогоонд кофе, үдийн цай!",
     soundKind: "steam",
   });
 
@@ -5449,8 +5449,8 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
 
   interactives.push({
     floor: 14, x: X(90), z: Z(78),
-    label: "Visit the Tea Room",
-    message: "TechPack 14th Floor Tea Room · Granite island, espresso bar & awards wall.",
+    label: "Цайны өрөөнд орох",
+    message: "TechPack 14-р давхрын цайны өрөө · Боржин чулуун ширээ, эспрессо бар, шагналын хана.",
     soundKind: "water",
   });
 
