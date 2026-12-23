@@ -290,6 +290,7 @@ export class WorldStore {
     getEnv: () => AppEnv;
     onBroadcast: (payload: unknown) => void;
     persistPath?: string;
+    deferInitialAudit?: boolean;
   }) {
     this.envGetter = opts.getEnv;
     this.onBroadcast = opts.onBroadcast;
@@ -298,14 +299,14 @@ export class WorldStore {
       opts.getEnv().WORLD_STATE_PATH ||
       path.join(os.tmpdir(), "geminisland-aistudio-world-v1.json");
 
-    this.initFromSeedAndDisk();
+    this.initFromSeedAndDisk(!opts.deferInitialAudit);
   }
 
   private get env(): AppEnv {
     return this.envGetter();
   }
 
-  private initFromSeedAndDisk(): void {
+  private initFromSeedAndDisk(runSyncAudit = true): void {
     const bundled = loadBundledLiveSeed();
     if (bundled && Array.isArray(bundled.creations) && bundled.creations.length > 0) {
       this.version = Number(bundled.version) || 2382;
@@ -390,13 +391,67 @@ export class WorldStore {
     this.paths = policyFiltered.paths;
     this.props = policyFiltered.props;
 
-    // Ensure spatial & voxel overlap audit runs on loaded world state (matching WorldDO initialization)
-    this.auditAndRepairWorld();
+    if (runSyncAudit) {
+      // Ensure spatial & voxel overlap audit runs on loaded world state (matching WorldDO initialization)
+      this.auditAndRepairWorld();
+    }
 
     if (curatedChanged) {
       this.version += 1;
       this.schedulePersist();
     }
+  }
+
+  public runDeferredStartupAudit(): void {
+    const startTimer = setTimeout(() => {
+      const repairs: string[] = [];
+      if (ensureOuterRingRoad(this.paths)) {
+        repairs.push("added outer ring road beltway");
+      }
+      const list = [...this.creations];
+      let idx = 0;
+      const CHUNK_SIZE = 4;
+
+      const stepChunk = () => {
+        const end = Math.min(idx + CHUNK_SIZE, list.length);
+        for (; idx < end; idx++) {
+          const c = list[idx];
+          try {
+            const res = autoRepairBlueprintOverlaps(c.blueprint);
+            if (res.repairsApplied.length > 0) {
+              c.blueprint = res.blueprint;
+              repairs.push(...res.repairsApplied.map((r) => `${c.id}: ${r}`));
+            }
+          } catch {
+            // Skip malformed creation during background audit
+          }
+        }
+        if (idx < list.length) {
+          setImmediate(stepChunk);
+          return;
+        }
+        // Final spatial, traffic & wanderer pass on next tick
+        setImmediate(() => {
+          try {
+            const spatialRes = this.auditAndRepairWorld(true);
+            const totalNew = repairs.length + spatialRes.repairedCount;
+            if (repairs.length > 0 && spatialRes.repairedCount === 0) {
+              this.totalAutoRepairs += repairs.length;
+              this.lastAuditNote = `Auto-repaired ${repairs.length} overlap(s): ${repairs.slice(0, 3).join(" | ")}`;
+              this.version += 1;
+              this.schedulePersist();
+            }
+            if (totalNew > 0) {
+              this.onBroadcast({ type: "world_updated", version: this.version });
+            }
+          } catch {
+            // Non-fatal background audit error
+          }
+        });
+      };
+      setImmediate(stepChunk);
+    }, 150);
+    startTimer.unref?.();
   }
 
   private schedulePersist(): void {
@@ -488,18 +543,20 @@ export class WorldStore {
     };
   }
 
-  private auditAndRepairWorld(): { repairedCount: number; repairs: string[] } {
+  private auditAndRepairWorld(skipBlueprintPass = false): { repairedCount: number; repairs: string[] } {
     const repairs: string[] = [];
 
     if (ensureOuterRingRoad(this.paths)) {
       repairs.push("added outer ring road beltway");
     }
 
-    for (const c of this.creations) {
-      const res = autoRepairBlueprintOverlaps(c.blueprint);
-      if (res.repairsApplied.length > 0) {
-        c.blueprint = res.blueprint;
-        repairs.push(...res.repairsApplied.map((r) => `${c.id}: ${r}`));
+    if (!skipBlueprintPass) {
+      for (const c of this.creations) {
+        const res = autoRepairBlueprintOverlaps(c.blueprint);
+        if (res.repairsApplied.length > 0) {
+          c.blueprint = res.blueprint;
+          repairs.push(...res.repairsApplied.map((r) => `${c.id}: ${r}`));
+        }
       }
     }
 

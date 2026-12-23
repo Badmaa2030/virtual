@@ -3,7 +3,6 @@ import http from "node:http";
 import path from "node:path";
 import stream from "node:stream";
 import url from "node:url";
-import { createServer as createViteServer } from "vite";
 import { checkIslandContentPolicy } from "./src/content_policy";
 import { type AppEnv, resolveRuntimeEnv } from "./src/env_types";
 import { resolveWorldLiveFeeds } from "./src/live_feeds";
@@ -202,6 +201,7 @@ export async function startServer(customPort?: number) {
     onBroadcast: (payload) => {
       mpHub.broadcastWorldEvent(payload);
     },
+    deferInitialAudit: true,
   });
 
   async function handleApiRequest(
@@ -498,6 +498,7 @@ export async function startServer(customPort?: number) {
     null;
 
   if (!isProd || !fs.existsSync(path.join(distDir, "index.html"))) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       root: __dirname,
       server: {
@@ -516,6 +517,13 @@ export async function startServer(customPort?: number) {
 
   httpServer.on("request", async (req: NodeIncomingReq, res: NodeServerRes) => {
     const urlPath = (req.url || "/").split("?")[0];
+
+    if (urlPath === "/healthz" || urlPath === "/api/health") {
+      res.statusCode = 200;
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
 
     if (urlPath.startsWith("/api/")) {
       const env = resolveRuntimeEnv();
@@ -557,12 +565,16 @@ export async function startServer(customPort?: number) {
   });
 
   const listenPort = customPort ?? PORT;
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once("error", reject);
     httpServer.listen(listenPort, HOST, () => {
+      httpServer.off("error", reject);
       console.log(`GeminIsland server listening on http://${HOST}:${listenPort}`);
       resolve();
     });
   });
+
+  worldStore.runDeferredStartupAudit();
 
   return {
     httpServer,
@@ -576,10 +588,21 @@ export async function startServer(customPort?: number) {
   };
 }
 
+function canonicalPath(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
 const isMainModule =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(url.fileURLToPath(import.meta.url));
+  Boolean(process.argv[1]) &&
+  canonicalPath(process.argv[1]) === canonicalPath(url.fileURLToPath(import.meta.url));
 
 if (isMainModule) {
-  void startServer();
+  startServer().catch((err) => {
+    console.error("Fatal server startup error:", err);
+    process.exit(1);
+  });
 }

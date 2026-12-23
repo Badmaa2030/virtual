@@ -15,6 +15,7 @@ import {
   FLOOR_SPECS,
   PODIUM_Y,
   SLAB_THICKNESS,
+  TOWER_ARCH,
   TOWER_D,
   TOWER_FRONT_Z_E,
   TOWER_FRONT_Z_W,
@@ -360,17 +361,17 @@ function buildLandscapedGround(scene, mats, maxAniso) {
     scene.add(pool);
   }
 
-  // Front grand staircase aligned cleanly with the angled South entrance facade
+  // Front grand staircase aligned cleanly with the angled South entrance facade & Lobby Main Entrance
   const frontInfo = getTowerFrontInfo();
   const frontSteps = new THREE.Group();
   frontSteps.position.set(frontInfo.midX, 0, frontInfo.midZ);
   frontSteps.rotation.y = frontInfo.rotY;
-  const step1 = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.16, 2.2), mats.concreteSlab);
-  step1.position.set(0, 0.2, 1.55);
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.16, 2.2), mats.concreteSlab);
+  step1.position.set(-1.6, 0.2, 1.55);
   step1.receiveShadow = true;
   frontSteps.add(step1);
-  const step2 = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.28, 1.4), mats.travertine);
-  step2.position.set(0, 0.28, 0.8);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.28, 1.4), mats.travertine);
+  step2.position.set(0 - 1.6, 0.28, 0.8);
   step2.receiveShadow = true;
   frontSteps.add(step2);
   scene.add(frontSteps);
@@ -1176,26 +1177,42 @@ function makeAngledPrismGeo(height, margin = 0) {
   return geo;
 }
 
-// ─── 17-Story Central Park Tower Exterior Shell ──────────────────────────────
+// ─── 17-Story Central Park Tower Exterior Shell (Exact 8-Vertex Floor-14 Architectural Footprint) ──
 function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, shellSideGroup, shellBackGroup, roofCapGroup) {
-  const w = TOWER_W;
-  const d = TOWER_D;
+  const A = TOWER_ARCH;
   const wallH = FLOOR_HEIGHT - SLAB_THICKNESS;
   const isPodium = floorNum >= 2 && floorNum <= 6;
   const isUpper = floorNum >= 7;
 
-  // Angled South (+Z) front facade plane & shortened West (-X) side geometry
+  // Exact 8-vertex architectural geometry from the 14th-floor CAD reference
   const front = getTowerFrontInfo();
-  const fw = front.len;
-  const westLen = TOWER_FRONT_Z_W - (-d * 0.5); // 23.4 m from z = -15.0 to z = +8.4
-  const westMidZ = (-d * 0.5 + TOWER_FRONT_Z_W) * 0.5; // -3.3 m
+  const fw = front.len; // Main South angled panoramic facade (-8.59, 5.47) -> (+15.35, 14.83)
+  const wing = front.swWing; // SW angled wing (-15.35, 0.52) -> (-8.59, 3.09)
+  const swLen = wing.len;
+  const swStepLen = A.swStepZMain - A.swStepZWing; // 2.38 m glass step-in at x = -8.59
+  const swStepMidZ = (A.swStepZMain + A.swStepZWing) * 0.5;
+  const eastGlassLen = A.zSE - A.neZ; // 20.82 m East curtain wall (z = -5.99..+14.83)
+  const eastGlassMidZ = (A.zSE + A.neZ) * 0.5;
+  const neStairLen = A.neZ - A.zN; // 8.81 m NE staircase solid ACP east face (x = +13.55)
+  const neStairMidZ = (A.neZ + A.zN) * 0.5;
+  const neReturnLen = A.xE - A.neX; // 1.80 m NE step-out return (z = -5.99)
+  const neReturnMidX = (A.xE + A.neX) * 0.5;
+  const northLen = A.neX - A.xW; // 28.90 m North back core wall (z = -14.80)
+  const northMidX = (A.neX + A.xW) * 0.5;
+  const westLen = A.swWingZW - A.zN; // 15.32 m West exterior wall (x = -15.35)
+  const westMidZ = (A.swWingZW + A.zN) * 0.5;
 
   const southWrap = new THREE.Group();
   southWrap.position.set(front.midX, 0, front.midZ);
   southWrap.rotation.y = front.rotY;
   shellFrontGroup.add(southWrap);
 
-  // Structural floor slab on every story (angled polygon; recessed 3cm on custom floors to prevent Z-fighting)
+  const swWingWrap = new THREE.Group();
+  swWingWrap.position.set(wing.midX, 0, wing.midZ);
+  swWingWrap.rotation.y = wing.rotY;
+  shellFrontGroup.add(swWingWrap);
+
+  // Structural floor slab on every story (exact 8-vertex polygon; recessed 3cm on custom floors to prevent Z-fighting)
   const slabDrop = isCustomFloor(floorNum) ? 0.03 : 0;
   const slabMesh = new THREE.Mesh(
     makeAngledPrismGeo(SLAB_THICKNESS, 0),
@@ -1206,7 +1223,7 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   slabMesh.receiveShadow = true;
   root.add(slabMesh);
 
-  // Subtle metallic slab edge reveal trim following the exact angled perimeter
+  // Subtle metallic slab edge reveal trim following the exact 8-vertex perimeter
   const slabEdge = new THREE.Mesh(
     makeAngledPrismGeo(0.1, 0.07),
     isPodium ? cpMats.acpFlatMat : cpMats.darkMetalMat,
@@ -1214,12 +1231,11 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   slabEdge.position.set(0, -0.14, 0);
   root.add(slabEdge);
 
-  // ── Signature Full-Height Rear-East White-Silver ACP Core Wing Wall ──
-  // Extends cleanly backward (-Z) flush beside the East glass facade & rises higher than Floor 17 crown
+  // ── Signature Full-Height Rear-East White-Silver ACP Core Wing Wall (aligned flush with NE Staircase at x = +13.55) ──
   const wingW = 0.95;
   const wingD = 4.6;
-  const wingX = w * 0.5 - wingW * 0.5 + 0.14;
-  const wingZ = -d * 0.5 - wingD * 0.5 + 0.08;
+  const wingX = A.neX - wingW * 0.5 + 0.12;
+  const wingZ = A.zN - wingD * 0.5 + 0.08;
   const wingBlock = new THREE.Mesh(
     new THREE.BoxGeometry(wingW, FLOOR_HEIGHT + 0.02, wingD),
     cpMats.acpWingMat,
@@ -1229,41 +1245,31 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   wingBlock.receiveShadow = true;
   shellSideGroup.add(wingBlock);
 
-  // Dark "CEO" signage near the top of the rear-east wing (Floor 15)
   if (floorNum === 15) {
-    const ceoSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.8, 3.0),
-      cpMats.ceoSignMat,
-    );
+    const ceoSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.0), cpMats.ceoSignMat);
     ceoSign.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.55, wingZ);
     ceoSign.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(ceoSign);
   }
-  // Crisp red 8-petal floral corporate emblem lower on the rear-east wing (Floor 6)
   if (floorNum === 6) {
-    const wingBadge = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.0, 3.0),
-      cpMats.wingEmblemMat,
-    );
+    const wingBadge = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.0), cpMats.wingEmblemMat);
     wingBadge.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.5, wingZ);
     wingBadge.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(wingBadge);
   }
 
-  // ── FLOOR 1: Ground Retail Storefront (Segafredo Café + Lobby + smart) ──
+  // ── FLOOR 1: Ground Retail Storefront (Main Lobby Entrance + Smart Store + SW Segafredo Café) ──
   if (floorNum === 1) {
-    const fZ = -0.08;
-    // Angled South reflective cyan storefront glass
-    const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.3, wallH - 0.04), cpMats.glassLobbyMat);
+    const fZ = -0.06;
+    // 1. Main Angled South Reflective Storefront Glass (-8.59, 5.47) -> (+15.35, 14.83)
+    const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.24, wallH - 0.04), cpMats.glassLobbyMat);
     fGlass.position.set(0, wallH * 0.5, fZ);
     southWrap.add(fGlass);
-    // Crisp slim dark-charcoal mullions along angled South glass
-    for (const mx of [-fw * 0.5 + 0.16, -13.0, -10.1, -7.1, -5.2, -3.0, 2.6, 6.4, 10.9, fw * 0.5 - 0.16]) {
+    for (const mx of [-fw * 0.5 + 0.14, -9.6, -6.2, -4.4, 1.2, 4.6, 8.4, fw * 0.5 - 0.14]) {
       const mull = new THREE.Mesh(new THREE.BoxGeometry(0.11, wallH, 0.16), cpMats.darkMetalMat);
       mull.position.set(mx, wallH * 0.5, fZ + 0.03);
       southWrap.add(mull);
     }
-    // Thin dark top header beam & base sill
     const sTopBeam = new THREE.Mesh(new THREE.BoxGeometry(fw + 0.08, 0.14, 0.2), cpMats.darkMetalMat);
     sTopBeam.position.set(0, wallH - 0.07, fZ + 0.04);
     southWrap.add(sTopBeam);
@@ -1271,50 +1277,8 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     sBotSill.position.set(0, 0.06, fZ + 0.04);
     southWrap.add(sBotSill);
 
-    // ── Segafredo Café Storefront (South-Left corner, aligned flush with angled front!) ──
-    const sfCenterX = -10.55;
-    const sfW = 10.5;
-    const sfFascia = new THREE.Mesh(new THREE.BoxGeometry(sfW, 1.08, 0.72), cpMats.darkMetalMat);
-    sfFascia.position.set(sfCenterX, 3.28, 0.28);
-    sfFascia.castShadow = true;
-    southWrap.add(sfFascia);
-    const sfSign = new THREE.Mesh(new THREE.PlaneGeometry(sfW - 0.14, 1.02), cpMats.segafredoFasciaMat);
-    sfSign.position.set(sfCenterX, 3.28, 0.65);
-    southWrap.add(sfSign);
-    const sfOval = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.25), cpMats.segafredoOvalMat);
-    sfOval.position.set(sfCenterX, 3.68, 0.72);
-    southWrap.add(sfOval);
-    const sfCanopy = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 1.28), cpMats.segafredoRedMat);
-    sfCanopy.position.set(sfCenterX, 2.52, 0.66);
-    sfCanopy.rotation.x = 0.26;
-    sfCanopy.castShadow = true;
-    southWrap.add(sfCanopy);
-    for (const px of [sfCenterX - 4.92, sfCenterX + 4.92]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.74, 0.42), cpMats.darkMetalMat);
-      pier.position.set(px, 1.37, 0.12);
-      southWrap.add(pier);
-    }
-    for (const dx of [sfCenterX - 1.0, sfCenterX, sfCenterX + 1.0]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.48, 0.18), cpMats.darkMetalMat);
-      frame.position.set(dx, 1.24, 0.04);
-      southWrap.add(frame);
-    }
-    for (const hx of [sfCenterX - 0.17, sfCenterX + 0.17]) {
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.58, 0.08), cpMats.silverTrimMat);
-      handle.position.set(hx, 1.15, 0.14);
-      southWrap.add(handle);
-    }
-    for (const mx of [sfCenterX - 2.95, sfCenterX + 2.95]) {
-      const menuFrame = new THREE.Mesh(new THREE.BoxGeometry(0.84, 2.02, 0.12), cpMats.darkMetalMat);
-      menuFrame.position.set(mx, 1.01, 0.24);
-      southWrap.add(menuFrame);
-      const menuFace = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 1.94), cpMats.segafredoMenuMat);
-      menuFace.position.set(mx, 1.01, 0.31);
-      southWrap.add(menuFace);
-    }
-
-    // ── Main Lobby Entrance Doors + Glass Transom Canopy (South-Center) ──
-    const lobX = -0.2;
+    // Main Lobby Entrance Doors + Glass Transom Canopy (aligned cleanly to Floor 1 interior Main Entrance!)
+    const lobX = -1.6;
     for (const dx of [lobX - 2.4, lobX - 1.2, lobX, lobX + 1.2, lobX + 2.4]) {
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.68, 0.18), cpMats.darkMetalMat);
       frame.position.set(dx, 1.34, 0.04);
@@ -1330,55 +1294,114 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     lobCanopyTrim.position.set(lobX, 3.04, 1.48);
     southWrap.add(lobCanopyTrim);
     const jcDecal = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.66), cpMats.cosmeticsDecalMat);
-    jcDecal.position.set(-4.1, 2.95, 0.01);
+    jcDecal.position.set(-7.6, 2.95, 0.02);
     southWrap.add(jcDecal);
     const smDecal = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.36), cpMats.smartDecalMat);
-    smDecal.position.set(9.3, 2.75, 0.01);
+    smDecal.position.set(7.2, 2.75, 0.02);
     southWrap.add(smDecal);
 
-    // ── East (+X) Ground-Floor Storefront Glass & Entry (full 30m East depth) ──
-    const eX = w * 0.5 - 0.08;
-    const eGlass = new THREE.Mesh(new THREE.PlaneGeometry(d - 0.2, wallH - 0.04), cpMats.glassLobbyMat);
-    eGlass.position.set(eX, wallH * 0.5, 0);
+    // 2. SW Glass Step-In Return (x = -8.59, z = 3.09..5.47)
+    const stepGlass = new THREE.Mesh(new THREE.PlaneGeometry(swStepLen, wallH - 0.04), cpMats.glassLobbyMat);
+    stepGlass.position.set(A.swStepX - 0.04, wallH * 0.5, swStepMidZ);
+    stepGlass.rotation.y = -Math.PI * 0.5;
+    shellFrontGroup.add(stepGlass);
+    const stepTop = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, swStepLen + 0.1), cpMats.darkMetalMat);
+    stepTop.position.set(A.swStepX - 0.04, wallH - 0.07, swStepMidZ);
+    shellFrontGroup.add(stepTop);
+
+    // 3. SW Angled Wing — Segafredo Café Exterior Storefront (aligned flush with Floor 1 interior Segafredo!)
+    const sfW = swLen - 0.08;
+    const sfGlass = new THREE.Mesh(new THREE.PlaneGeometry(sfW, wallH - 0.04), cpMats.glassLobbyMat);
+    sfGlass.position.set(0, wallH * 0.5, -0.04);
+    swWingWrap.add(sfGlass);
+    const sfFascia = new THREE.Mesh(new THREE.BoxGeometry(sfW, 0.96, 0.68), cpMats.darkMetalMat);
+    sfFascia.position.set(0, 3.34, 0.28);
+    sfFascia.castShadow = true;
+    swWingWrap.add(sfFascia);
+    const sfSign = new THREE.Mesh(new THREE.PlaneGeometry(sfW - 0.14, 0.90), cpMats.segafredoFasciaMat);
+    sfSign.position.set(0, 3.34, 0.63);
+    swWingWrap.add(sfSign);
+    const sfOval = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.12), cpMats.segafredoOvalMat);
+    sfOval.position.set(0, 3.68, 0.70);
+    swWingWrap.add(sfOval);
+    const sfCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 1.12), cpMats.segafredoRedMat);
+    sfCanopy.position.set(0, 2.52, 0.58);
+    sfCanopy.rotation.x = 0.26;
+    sfCanopy.castShadow = true;
+    swWingWrap.add(sfCanopy);
+    for (const px of [-sfW * 0.5 + 0.28, sfW * 0.5 - 0.28]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.54, 2.86, 0.36), cpMats.darkMetalMat);
+      pier.position.set(px, 1.43, 0.10);
+      swWingWrap.add(pier);
+    }
+    for (const mx of [-2.15, 2.15]) {
+      const menuFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.92, 0.10), cpMats.darkMetalMat);
+      menuFrame.position.set(mx, 0.96, 0.20);
+      swWingWrap.add(menuFrame);
+      const menuFace = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 1.84), cpMats.segafredoMenuMat);
+      menuFace.position.set(mx, 0.96, 0.26);
+      swWingWrap.add(menuFace);
+    }
+
+    // 4. East (+X) Ground-Floor Storefront Glass (z = -5.99..+14.83) + NE Setback Core
+    const eX = A.xE - 0.06;
+    const eGlass = new THREE.Mesh(new THREE.PlaneGeometry(eastGlassLen - 0.16, wallH - 0.04), cpMats.glassLobbyMat);
+    eGlass.position.set(eX, wallH * 0.5, eastGlassMidZ);
     eGlass.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(eGlass);
-    for (let mz = -d * 0.5 + 0.15; mz <= d * 0.5 - 0.1; mz += 3.3) {
+    for (let mz = A.neZ + 0.15; mz <= A.zSE - 0.1; mz += 3.4) {
       const em = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallH, 0.11), cpMats.darkMetalMat);
       em.position.set(eX + 0.03, wallH * 0.5, mz);
       shellSideGroup.add(em);
     }
-    const eTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, d + 0.08), cpMats.darkMetalMat);
-    eTopBeam.position.set(eX + 0.04, wallH - 0.07, 0);
+    const eTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, eastGlassLen + 0.08), cpMats.darkMetalMat);
+    eTopBeam.position.set(eX + 0.04, wallH - 0.07, eastGlassMidZ);
     shellSideGroup.add(eTopBeam);
-    const eCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 5.2), cpMats.darkMetalMat);
-    eCanopy.position.set(w * 0.5 + 0.5, 2.9, 1.2);
+    const eCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 5.0), cpMats.darkMetalMat);
+    eCanopy.position.set(A.xE + 0.5, 2.9, 4.4);
     shellSideGroup.add(eCanopy);
+    // NE setback glass return + solid ACP staircase wall
+    const neRetGlass = new THREE.Mesh(new THREE.PlaneGeometry(neReturnLen, wallH - 0.04), cpMats.glassLobbyMat);
+    neRetGlass.position.set(neReturnMidX, wallH * 0.5, A.neZ - 0.04);
+    neRetGlass.rotation.y = Math.PI;
+    shellSideGroup.add(neRetGlass);
+    const neStairWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, wallH, neStairLen), cpMats.acpWingMat);
+    neStairWall.position.set(A.neX + 0.04, wallH * 0.5, neStairMidZ);
+    shellSideGroup.add(neStairWall);
 
-    // ── West (-X) Ground-Floor Glass + Rear Core ACP (trimmed cleanly to z = TOWER_FRONT_Z_W) ──
-    const wX = -w * 0.5 + 0.08;
-    const wGlassLen = westLen * 0.60;
-    const wCoreLen = westLen * 0.40;
-    const wGlass = new THREE.Mesh(new THREE.PlaneGeometry(wGlassLen, wallH - 0.04), cpMats.glassLobbyMat);
-    wGlass.position.set(wX, wallH * 0.5, TOWER_FRONT_Z_W - wGlassLen * 0.5);
-    wGlass.rotation.y = -Math.PI * 0.5;
-    shellSideGroup.add(wGlass);
-    const wCore = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, wCoreLen), cpMats.acpWingMat);
-    wCore.position.set(wX - 0.04, wallH * 0.5, -d * 0.5 + wCoreLen * 0.5);
-    shellSideGroup.add(wCore);
+    // 5. West (-X) Ground-Floor Wall (aligned to Floor 14 West window opening z = -12.14..-8.29)
+    const wX = A.xW + 0.06;
+    const nwSolidLen = A.westWinZ0 - A.zN;
+    const winBayLen = A.westWinZ1 - A.westWinZ0;
+    const swSolidLen = A.swWingZW - A.westWinZ1;
+    const wNW = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, nwSolidLen), cpMats.acpWingMat);
+    wNW.position.set(wX - 0.06, wallH * 0.5, A.zN + nwSolidLen * 0.5);
+    shellSideGroup.add(wNW);
+    const wWin = new THREE.Mesh(new THREE.PlaneGeometry(winBayLen, wallH - 0.04), cpMats.glassLobbyMat);
+    wWin.position.set(wX - 0.02, wallH * 0.5, (A.westWinZ0 + A.westWinZ1) * 0.5);
+    wWin.rotation.y = -Math.PI * 0.5;
+    shellSideGroup.add(wWin);
+    const wSW = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, swSolidLen), cpMats.acpWingMat);
+    wSW.position.set(wX - 0.06, wallH * 0.5, A.westWinZ1 + swSolidLen * 0.5);
+    shellSideGroup.add(wSW);
     const wTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, westLen + 0.08), cpMats.darkMetalMat);
-    wTopBeam.position.set(wX - 0.04, wallH - 0.07, westMidZ);
+    wTopBeam.position.set(wX - 0.06, wallH - 0.07, westMidZ);
     shellSideGroup.add(wTopBeam);
+
+    // 6. North (-Z) Solid Core Wall (x = -15.35..+13.55)
+    const nCore1 = new THREE.Mesh(new THREE.BoxGeometry(northLen, wallH, 0.22), cpMats.acpMat);
+    nCore1.position.set(northMidX, wallH * 0.5, A.zN - 0.04);
+    shellBackGroup.add(nCore1);
   }
 
-  // ── FLOORS 2–6: Seamless White/Silver ACP Composite Cladding Podium ──
+  // ── FLOORS 2–6: Seamless White/Silver ACP Composite Cladding Podium (Exact 8-Vertex Wrap) ──
   if (isPodium) {
-    // Use outward-facing PlaneGeometry on open Floor 2 so Walk Mode retains daylight views
     const isFloor2 = floorNum === 2;
     const thick = isFloor2 ? 0.0 : 0.14;
     const zOut = isFloor2 ? 0.06 : 0.0;
-    const xOut = w * 0.5 + (isFloor2 ? 0.06 : 0.0);
+    const xOut = A.xE + (isFloor2 ? 0.06 : 0.0);
 
-    // Angled South (+Z) ACP podium face
+    // 1. Main Angled South (+Z) ACP podium face
     const sAcp = isFloor2
       ? new THREE.Mesh(new THREE.PlaneGeometry(fw + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
       : new THREE.Mesh(new THREE.BoxGeometry(fw + 0.12, FLOOR_HEIGHT, thick), cpMats.acpMat);
@@ -1387,162 +1410,197 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     sAcp.receiveShadow = true;
     southWrap.add(sAcp);
 
-    // East (+X) ACP podium face (full 30m depth)
+    // 2. SW Step-In Return ACP face (x = -8.59, z = 3.09..5.47)
+    const stepAcp = isFloor2
+      ? new THREE.Mesh(new THREE.PlaneGeometry(swStepLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(thick, FLOOR_HEIGHT, swStepLen + 0.12), cpMats.acpMat);
+    if (isFloor2) stepAcp.rotation.y = -Math.PI * 0.5;
+    stepAcp.position.set(A.swStepX - (isFloor2 ? 0.06 : 0.0), wallH * 0.5 - SLAB_THICKNESS * 0.5, swStepMidZ);
+    shellFrontGroup.add(stepAcp);
+
+    // 3. SW Angled Wing ACP face (-15.35, 0.52) -> (-8.59, 3.09)
+    const swAcp = isFloor2
+      ? new THREE.Mesh(new THREE.PlaneGeometry(swLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(swLen + 0.12, FLOOR_HEIGHT, thick), cpMats.acpMat);
+    swAcp.position.set(0, wallH * 0.5 - SLAB_THICKNESS * 0.5, zOut);
+    swAcp.castShadow = !isFloor2;
+    swAcp.receiveShadow = true;
+    swWingWrap.add(swAcp);
+
+    // 4. East (+X) ACP podium face (z = -5.99..+14.83)
     const eAcp = isFloor2
-      ? new THREE.Mesh(new THREE.PlaneGeometry(d + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(thick, FLOOR_HEIGHT, d + 0.12), cpMats.acpMat);
+      ? new THREE.Mesh(new THREE.PlaneGeometry(eastGlassLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(thick, FLOOR_HEIGHT, eastGlassLen + 0.12), cpMats.acpMat);
     if (isFloor2) eAcp.rotation.y = Math.PI * 0.5;
-    eAcp.position.set(xOut, wallH * 0.5 - SLAB_THICKNESS * 0.5, 0);
+    eAcp.position.set(xOut, wallH * 0.5 - SLAB_THICKNESS * 0.5, eastGlassMidZ);
     eAcp.castShadow = !isFloor2;
     eAcp.receiveShadow = true;
     shellSideGroup.add(eAcp);
 
+    // 5. NE Setback Return + NE Staircase East ACP wall
+    const neRetAcp = isFloor2
+      ? new THREE.Mesh(new THREE.PlaneGeometry(neReturnLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(neReturnLen + 0.12, FLOOR_HEIGHT, thick), cpMats.acpMat);
+    if (isFloor2) neRetAcp.rotation.y = Math.PI;
+    neRetAcp.position.set(neReturnMidX, wallH * 0.5 - SLAB_THICKNESS * 0.5, A.neZ - (isFloor2 ? 0.06 : 0.0));
+    shellSideGroup.add(neRetAcp);
+
+    const neStairAcp = isFloor2
+      ? new THREE.Mesh(new THREE.PlaneGeometry(neStairLen + 0.12, FLOOR_HEIGHT), cpMats.acpWingMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(thick, FLOOR_HEIGHT, neStairLen + 0.12), cpMats.acpWingMat);
+    if (isFloor2) neStairAcp.rotation.y = Math.PI * 0.5;
+    neStairAcp.position.set(A.neX + (isFloor2 ? 0.06 : 0.0), wallH * 0.5 - SLAB_THICKNESS * 0.5, neStairMidZ);
+    shellSideGroup.add(neStairAcp);
+
     // "SMART [S] CENTER" logo on Floor 2 East ACP spandrel directly beneath the LED billboard
     if (isFloor2) {
-      const scSign = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 2.85), cpMats.smartCenterMat);
-      scSign.position.set(xOut + 0.06, wallH * 0.45, 0.8);
+      const scSign = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 2.75), cpMats.smartCenterMat);
+      scSign.position.set(xOut + 0.06, wallH * 0.45, eastGlassMidZ);
       scSign.rotation.y = Math.PI * 0.5;
       shellSideGroup.add(scSign);
     }
 
-    // West (-X) ACP podium face (trimmed cleanly to angled SW corner at z = TOWER_FRONT_Z_W)
+    // 6. West (-X) ACP podium face (z = -14.80..+0.52)
     const wAcp = isFloor2
       ? new THREE.Mesh(new THREE.PlaneGeometry(westLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
       : new THREE.Mesh(new THREE.BoxGeometry(thick, FLOOR_HEIGHT, westLen + 0.12), cpMats.acpMat);
     if (isFloor2) wAcp.rotation.y = -Math.PI * 0.5;
-    wAcp.position.set(-xOut, wallH * 0.5 - SLAB_THICKNESS * 0.5, westMidZ);
+    wAcp.position.set(A.xW - (isFloor2 ? 0.06 : 0.0), wallH * 0.5 - SLAB_THICKNESS * 0.5, westMidZ);
     shellSideGroup.add(wAcp);
 
-    // North (-Z) ACP podium face
+    // 7. North (-Z) ACP podium face (x = -15.35..+13.55)
     const nAcp = isFloor2
-      ? new THREE.Mesh(new THREE.PlaneGeometry(w + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, FLOOR_HEIGHT, thick), cpMats.acpMat);
+      ? new THREE.Mesh(new THREE.PlaneGeometry(northLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(northLen + 0.12, FLOOR_HEIGHT, thick), cpMats.acpMat);
     if (isFloor2) nAcp.rotation.y = Math.PI;
-    nAcp.position.set(0, wallH * 0.5 - SLAB_THICKNESS * 0.5, -d * 0.5 - (isFloor2 ? 0.06 : 0.0));
+    nAcp.position.set(northMidX, wallH * 0.5 - SLAB_THICKNESS * 0.5, A.zN - (isFloor2 ? 0.06 : 0.0));
     shellBackGroup.add(nAcp);
 
-    // Subtle horizontal panel seam trim line following the angled podium perimeter
-    const seamBand = new THREE.Mesh(
-      makeAngledPrismGeo(0.06, 0.09),
-      cpMats.darkMetalMat,
-    );
+    // Subtle horizontal panel seam trim line following the exact 8-vertex podium perimeter
+    const seamBand = new THREE.Mesh(makeAngledPrismGeo(0.06, 0.09), cpMats.darkMetalMat);
     seamBand.position.set(0, wallH - 0.02, 0);
     shellSideGroup.add(seamBand);
 
-    // Subtle dark narrow recessed strip window accents on West/North closed podium floors (3–6)
+    // Narrow recessed strip window accents aligned to interior North/West window bays on closed podium floors (3–6)
     if (!isFloor2) {
-      for (const wx of [-9, 0, 9]) {
+      for (const wx of [-11.5, -4.5, 2.2]) {
         const nw = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.35), cpMats.ribbonWinMat);
-        nw.position.set(wx, wallH * 0.52, -d * 0.5 - 0.09);
+        nw.position.set(wx, wallH * 0.52, A.zN - 0.09);
         nw.rotation.y = Math.PI;
         shellBackGroup.add(nw);
       }
-      for (const wz of [-9.5, 1.5]) {
-        const ww = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.35), cpMats.ribbonWinMat);
-        ww.position.set(-w * 0.5 - 0.09, wallH * 0.52, wz);
-        ww.rotation.y = -Math.PI * 0.5;
-        shellSideGroup.add(ww);
-      }
+      const ww = new THREE.Mesh(new THREE.PlaneGeometry(3.85, 1.45), cpMats.ribbonWinMat);
+      ww.position.set(A.xW - 0.09, wallH * 0.52, (A.westWinZ0 + A.westWinZ1) * 0.5);
+      ww.rotation.y = -Math.PI * 0.5;
+      shellSideGroup.add(ww);
     }
 
-    // ── Mounted ONCE on Floor 4 so Floor 2 cutaway stays 100% clean! ──
+    // Mounted ONCE on Floor 4 so Floor 2 cutaway stays 100% clean
     if (floorNum === 4) {
-      // Angled South (+Z) right-side tall light blue-and-white vertical banner (Floors 3–5)
-      const banW = 10.6;
+      const banW = 9.4;
       const banH = FLOOR_HEIGHT * 2.9 - 0.2;
-      const banFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(banW + 0.18, banH + 0.18, 0.1),
-        cpMats.silverTrimMat,
-      );
-      banFrame.position.set(8.4, wallH * 0.5 - 0.15, 0.10);
+      const banFrame = new THREE.Mesh(new THREE.BoxGeometry(banW + 0.18, banH + 0.18, 0.1), cpMats.silverTrimMat);
+      banFrame.position.set(6.4, wallH * 0.5 - 0.15, 0.10);
       southWrap.add(banFrame);
-      const banFace = new THREE.Mesh(
-        new THREE.PlaneGeometry(banW, banH),
-        cpMats.southBannerMat,
-      );
-      banFace.position.set(8.4, wallH * 0.5 - 0.15, 0.16);
+      const banFace = new THREE.Mesh(new THREE.PlaneGeometry(banW, banH), cpMats.southBannerMat);
+      banFace.position.set(6.4, wallH * 0.5 - 0.15, 0.16);
       southWrap.add(banFace);
 
-      // East (+X) centered glowing landscape LED digital billboard (Floors 3–5)
-      const bbW = 17.6;
+      // East (+X) centered glowing landscape LED digital billboard (aligned cleanly to East curtain wall span)
+      const bbW = 15.6;
       const bbH = FLOOR_HEIGHT * 2.25;
-      const bbBezel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.46, bbH + 0.58, bbW + 0.58),
-        cpMats.darkMetalMat,
-      );
-      bbBezel.position.set(w * 0.5 + 0.24, wallH * 0.5 - 0.1, 0.8);
+      const bbBezel = new THREE.Mesh(new THREE.BoxGeometry(0.46, bbH + 0.58, bbW + 0.58), cpMats.darkMetalMat);
+      bbBezel.position.set(A.xE + 0.24, wallH * 0.5 - 0.1, eastGlassMidZ);
       bbBezel.castShadow = true;
       shellSideGroup.add(bbBezel);
-      const bbScreen = new THREE.Mesh(
-        new THREE.PlaneGeometry(bbW, bbH),
-        cpMats.eastBillboardMat,
-      );
-      bbScreen.position.set(w * 0.5 + 0.48, wallH * 0.5 - 0.1, 0.8);
+      const bbScreen = new THREE.Mesh(new THREE.PlaneGeometry(bbW, bbH), cpMats.eastBillboardMat);
+      bbScreen.position.set(A.xE + 0.48, wallH * 0.5 - 0.1, eastGlassMidZ);
       bbScreen.rotation.y = Math.PI * 0.5;
       shellSideGroup.add(bbScreen);
     }
 
-    // Crisp dark architectural transition cornice separating Floor 6 ACP podium from Floor 7 glass tower
     if (floorNum === 6) {
-      const capBand = new THREE.Mesh(
-        makeAngledPrismGeo(0.2, 0.18),
-        cpMats.darkMetalMat,
-      );
+      const capBand = new THREE.Mesh(makeAngledPrismGeo(0.2, 0.18), cpMats.darkMetalMat);
       capBand.position.set(0, wallH + 0.04, 0);
       shellSideGroup.add(capBand);
     }
   }
 
-  // ── FLOORS 7–17: Deep Reflective Blue-Teal Glass Curtain Wall + Dark Horizontal Louver Fins ──
+  // ── FLOORS 7–17: Deep Reflective Blue-Teal Glass Curtain Wall + Dark Louver Fins (Exact 8-Vertex Match!) ──
   if (isUpper) {
-    // ── Angled South (+Z) Curtain Wall ──
-    const fZ = -0.12;
-    const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(fw - 1.35, wallH + 0.02), cpMats.glassUpperMat);
-    fGlass.position.set(0.68, wallH * 0.5, fZ);
+    // 1. Main Angled South (+Z) Panoramic Curtain Wall (-8.59, 5.47) -> (+15.35, 14.83)
+    const fZ = -0.10;
+    const fGlass = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.16, wallH + 0.02), cpMats.glassUpperMat);
+    fGlass.position.set(0, wallH * 0.5, fZ);
     southWrap.add(fGlass);
-    // Slim West-South white-silver ACP flank strip (matching upward reference photo)
-    const swFlank = new THREE.Mesh(new THREE.BoxGeometry(1.45, FLOOR_HEIGHT, 0.24), cpMats.acpWingMat);
-    swFlank.position.set(-fw * 0.5 + 0.72, wallH * 0.5 - SLAB_THICKNESS * 0.5, fZ + 0.04);
-    southWrap.add(swFlank);
-    // Prominent horizontal protruding dark-charcoal spandrel louver fin along the angled face
-    const sFin = new THREE.Mesh(new THREE.BoxGeometry(fw - 1.15, 0.42, 0.56), cpMats.darkMetalMat);
-    sFin.position.set(0.75, -0.02, 0.14);
+    const sFin = new THREE.Mesh(new THREE.BoxGeometry(fw + 0.24, 0.42, 0.56), cpMats.darkMetalMat);
+    sFin.position.set(0, -0.02, 0.14);
     sFin.castShadow = true;
     southWrap.add(sFin);
-    // Slender horizontal mid-window mullion rail
-    const sMidRail = new THREE.Mesh(new THREE.BoxGeometry(fw - 1.3, 0.08, 0.16), cpMats.darkMetalMat);
-    sMidRail.position.set(0.68, wallH * 0.45, fZ + 0.06);
+    const sMidRail = new THREE.Mesh(new THREE.BoxGeometry(fw - 0.12, 0.08, 0.16), cpMats.darkMetalMat);
+    sMidRail.position.set(0, wallH * 0.45, fZ + 0.06);
     southWrap.add(sMidRail);
-    // Vertical dark aluminum curtain-wall mullions
-    for (let mx = -fw * 0.5 + 4.4; mx < fw * 0.5 - 0.6; mx += 3.1) {
+    for (let mx = -fw * 0.5 + 0.12; mx <= fw * 0.5 - 0.05; mx += fw / 8) {
       const mull = new THREE.Mesh(new THREE.BoxGeometry(0.11, wallH, 0.18), cpMats.darkMetalMat);
       mull.position.set(mx, wallH * 0.5, fZ + 0.05);
       southWrap.add(mull);
     }
 
-    // ── East (+X) Curtain Wall (full 30m depth meeting angled SE corner) ──
-    const eX = w * 0.5 - 0.12;
-    const eGlass = new THREE.Mesh(new THREE.PlaneGeometry(d - 2.3, wallH + 0.02), cpMats.glassUpperMat);
-    eGlass.position.set(eX, wallH * 0.5, 1.1);
+    // 2. SW Glass Step-In Return (x = -8.59, z = 3.09..5.47)
+    const stepGlass = new THREE.Mesh(new THREE.PlaneGeometry(swStepLen, wallH + 0.02), cpMats.glassUpperMat);
+    stepGlass.position.set(A.swStepX + 0.08, wallH * 0.5, swStepMidZ);
+    stepGlass.rotation.y = -Math.PI * 0.5;
+    shellFrontGroup.add(stepGlass);
+    const stepFin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, swStepLen + 0.24), cpMats.darkMetalMat);
+    stepFin.position.set(A.swStepX - 0.10, -0.02, swStepMidZ);
+    shellFrontGroup.add(stepFin);
+
+    // 3. SW Angled Wing Facade (-15.35, 0.52) -> (-8.59, 3.09):
+    // Matches Floor 14 & Floor 13 architecture — solid white-silver ACP flank on West half (Room 11 / F13 Walnut wall)
+    // + reflective blue-teal window bay on East half (Room 10 Finance window bay)!
+    const swSolidLen = swLen * 0.62;
+    const swGlassLen = swLen - swSolidLen;
+    const swSolid = new THREE.Mesh(new THREE.BoxGeometry(swSolidLen, FLOOR_HEIGHT, 0.24), cpMats.acpWingMat);
+    swSolid.position.set(-swLen * 0.5 + swSolidLen * 0.5, wallH * 0.5 - SLAB_THICKNESS * 0.5, fZ + 0.02);
+    swWingWrap.add(swSolid);
+    const swGlass = new THREE.Mesh(new THREE.PlaneGeometry(swGlassLen, wallH + 0.02), cpMats.glassUpperMat);
+    swGlass.position.set(swLen * 0.5 - swGlassLen * 0.5, wallH * 0.5, fZ);
+    swWingWrap.add(swGlass);
+    const swFin = new THREE.Mesh(new THREE.BoxGeometry(swGlassLen + 0.28, 0.42, 0.52), cpMats.darkMetalMat);
+    swFin.position.set(swLen * 0.5 - swGlassLen * 0.5, -0.02, 0.12);
+    swWingWrap.add(swFin);
+
+    // 4. East (+X) Panoramic Curtain Wall (z = -5.99..+14.83)
+    const eX = A.xE - 0.10;
+    const eGlass = new THREE.Mesh(new THREE.PlaneGeometry(eastGlassLen - 0.12, wallH + 0.02), cpMats.glassUpperMat);
+    eGlass.position.set(eX, wallH * 0.5, eastGlassMidZ);
     eGlass.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(eGlass);
-    const eAcpStrip = new THREE.Mesh(new THREE.BoxGeometry(0.28, FLOOR_HEIGHT, 2.2), cpMats.acpWingMat);
-    eAcpStrip.position.set(eX + 0.06, wallH * 0.5 - SLAB_THICKNESS * 0.5, -d * 0.5 + 1.1);
-    shellSideGroup.add(eAcpStrip);
-    const eFin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, d - 1.75), cpMats.darkMetalMat);
-    eFin.position.set(w * 0.5 + 0.14, -0.02, 1.15);
+    const eFin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, eastGlassLen + 0.24), cpMats.darkMetalMat);
+    eFin.position.set(A.xE + 0.14, -0.02, eastGlassMidZ);
     eFin.castShadow = true;
     shellSideGroup.add(eFin);
-    const eMidRail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, d - 2.3), cpMats.darkMetalMat);
-    eMidRail.position.set(eX + 0.06, wallH * 0.45, 1.1);
+    const eMidRail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, eastGlassLen - 0.12), cpMats.darkMetalMat);
+    eMidRail.position.set(eX + 0.06, wallH * 0.45, eastGlassMidZ);
     shellSideGroup.add(eMidRail);
-    for (let mz = -d * 0.5 + 4.4; mz < d * 0.5 - 0.5; mz += 3.0) {
+    for (let mz = A.neZ + 0.12; mz <= A.zSE - 0.05; mz += eastGlassLen / 7) {
       const mull = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, 0.11), cpMats.darkMetalMat);
       mull.position.set(eX + 0.05, wallH * 0.5, mz);
       shellSideGroup.add(mull);
     }
 
-    // Subtle angled dark architectural awning vents on South Floor 16 (matching aerial photo)
+    // 5. NE Setback Glass Return (z = -5.99, x = 13.55..15.35) + NE Staircase Solid ACP East Wall (x = 13.55)
+    const neRetGlass = new THREE.Mesh(new THREE.PlaneGeometry(neReturnLen, wallH + 0.02), cpMats.glassUpperMat);
+    neRetGlass.position.set(neReturnMidX, wallH * 0.5, A.neZ + 0.08);
+    neRetGlass.rotation.y = Math.PI;
+    shellSideGroup.add(neRetGlass);
+    const neRetFin = new THREE.Mesh(new THREE.BoxGeometry(neReturnLen + 0.24, 0.42, 0.44), cpMats.darkMetalMat);
+    neRetFin.position.set(neReturnMidX, -0.02, A.neZ - 0.08);
+    shellSideGroup.add(neRetFin);
+    const neStairCore = new THREE.Mesh(new THREE.BoxGeometry(0.26, FLOOR_HEIGHT, neStairLen), cpMats.acpWingMat);
+    neStairCore.position.set(A.neX - 0.04, wallH * 0.5 - SLAB_THICKNESS * 0.5, neStairMidZ);
+    shellSideGroup.add(neStairCore);
+
     if (floorNum === 16) {
       for (const vx of [-7.5, -2.5, 2.5, 7.5]) {
         const vent = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.28, 0.6), cpMats.darkMetalMat);
@@ -1552,44 +1610,48 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
       }
     }
 
-    // ── West (-X) Curtain Wall (trimmed cleanly to z = TOWER_FRONT_Z_W) ──
-    const wX = -w * 0.5 + 0.12;
-    const wGlassLen = westLen * 0.52;
-    const wCoreLen = westLen * 0.48;
-    const wGlass = new THREE.Mesh(new THREE.PlaneGeometry(wGlassLen, wallH + 0.02), cpMats.glassUpperMat);
-    wGlass.position.set(wX, wallH * 0.5, TOWER_FRONT_Z_W - wGlassLen * 0.5);
+    // 6. West (-X) Exterior Wall (exact match to Floor 14 Tea Room window opening z = -12.14..-8.29 + NW/SW ACP flanks)
+    const wX = A.xW + 0.10;
+    const nwSolidLen = A.westWinZ0 - A.zN;
+    const winBayLen = A.westWinZ1 - A.westWinZ0;
+    const wSouthSolidLen = A.swWingZW - A.westWinZ1;
+    const wNWCore = new THREE.Mesh(new THREE.BoxGeometry(0.24, FLOOR_HEIGHT, nwSolidLen), cpMats.acpWingMat);
+    wNWCore.position.set(A.xW + 0.06, wallH * 0.5 - SLAB_THICKNESS * 0.5, A.zN + nwSolidLen * 0.5);
+    shellSideGroup.add(wNWCore);
+    const wGlass = new THREE.Mesh(new THREE.PlaneGeometry(winBayLen, wallH + 0.02), cpMats.glassUpperMat);
+    wGlass.position.set(wX, wallH * 0.5, (A.westWinZ0 + A.westWinZ1) * 0.5);
     wGlass.rotation.y = -Math.PI * 0.5;
     shellSideGroup.add(wGlass);
-    const wFin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, wGlassLen + 0.35), cpMats.darkMetalMat);
-    wFin.position.set(-w * 0.5 - 0.08, -0.02, TOWER_FRONT_Z_W - wGlassLen * 0.5);
+    const wFin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, winBayLen + 0.24), cpMats.darkMetalMat);
+    wFin.position.set(A.xW - 0.08, -0.02, (A.westWinZ0 + A.westWinZ1) * 0.5);
     shellSideGroup.add(wFin);
-    const wCore = new THREE.Mesh(new THREE.BoxGeometry(0.24, FLOOR_HEIGHT, wCoreLen), cpMats.acpWingMat);
-    wCore.position.set(-w * 0.5 + 0.06, wallH * 0.5 - SLAB_THICKNESS * 0.5, -d * 0.5 + wCoreLen * 0.5);
-    shellSideGroup.add(wCore);
-    const wRibbon = new THREE.Mesh(new THREE.PlaneGeometry(wCoreLen * 0.70, 1.5), cpMats.ribbonWinMat);
-    wRibbon.position.set(-w * 0.5 - 0.07, wallH * 0.52, -d * 0.5 + wCoreLen * 0.5);
+    const wSWCore = new THREE.Mesh(new THREE.BoxGeometry(0.24, FLOOR_HEIGHT, wSouthSolidLen), cpMats.acpWingMat);
+    wSWCore.position.set(A.xW + 0.06, wallH * 0.5 - SLAB_THICKNESS * 0.5, A.westWinZ1 + wSouthSolidLen * 0.5);
+    shellSideGroup.add(wSWCore);
+    const wRibbon = new THREE.Mesh(new THREE.PlaneGeometry(wSouthSolidLen * 0.58, 1.5), cpMats.ribbonWinMat);
+    wRibbon.position.set(A.xW - 0.07, wallH * 0.52, A.westWinZ1 + wSouthSolidLen * 0.52);
     wRibbon.rotation.y = -Math.PI * 0.5;
     shellSideGroup.add(wRibbon);
 
-    // ── North (-Z) Core Wall with dark horizontal ribbon windows ──
-    const nCore = new THREE.Mesh(new THREE.BoxGeometry(w, FLOOR_HEIGHT, 0.24), cpMats.acpMat);
-    nCore.position.set(0, wallH * 0.5 - SLAB_THICKNESS * 0.5, -d * 0.5 + 0.04);
+    // 7. North (-Z) Core Wall (x = -15.35..+13.55) with dark horizontal ribbon windows aligned to interior North rooms
+    const nCore = new THREE.Mesh(new THREE.BoxGeometry(northLen, FLOOR_HEIGHT, 0.24), cpMats.acpMat);
+    nCore.position.set(northMidX, wallH * 0.5 - SLAB_THICKNESS * 0.5, A.zN + 0.04);
     shellBackGroup.add(nCore);
-    for (const nx of [-8.8, 0, 8.8]) {
-      const nWin = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.55), cpMats.ribbonWinMat);
-      nWin.position.set(nx, wallH * 0.52, -d * 0.5 - 0.09);
+    for (const nx of [-11.5, -4.5, 2.2]) {
+      const nWin = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.55), cpMats.ribbonWinMat);
+      nWin.position.set(nx, wallH * 0.52, A.zN - 0.09);
       nWin.rotation.y = Math.PI;
       shellBackGroup.add(nWin);
     }
 
-    // ── Bold Backlit White "CENTRAL PARK" Crown Signage (Floor 17 Angled South & East) ──
+    // Bold Backlit White "CENTRAL PARK" Crown Signage (Floor 17 Main South & East curtain walls)
     if (floorNum === FLOOR_COUNT) {
-      const sSign = new THREE.Mesh(new THREE.PlaneGeometry(13.8, 3.45), cpMats.crownSignMat);
-      sSign.position.set(0.7, wallH * 0.52, 0.14);
+      const sSign = new THREE.Mesh(new THREE.PlaneGeometry(13.4, 3.4), cpMats.crownSignMat);
+      sSign.position.set(0.0, wallH * 0.52, 0.16);
       southWrap.add(sSign);
 
-      const eSign = new THREE.Mesh(new THREE.PlaneGeometry(13.8, 3.45), cpMats.crownSignMat);
-      eSign.position.set(w * 0.5 + 0.14, wallH * 0.52, 0.2);
+      const eSign = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 3.4), cpMats.crownSignMat);
+      eSign.position.set(A.xE + 0.16, wallH * 0.52, eastGlassMidZ);
       eSign.rotation.y = Math.PI * 0.5;
       shellSideGroup.add(eSign);
     }
@@ -1597,58 +1659,36 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
 
   // Top roof parapet cap, mechanical penthouse & raised rear-east wing strictly on Floor 17
   if (floorNum === FLOOR_COUNT) {
-    const roofSlab = new THREE.Mesh(
-      makeAngledPrismGeo(0.38, 0.21),
-      cpMats.darkMetalMat,
-    );
+    const roofSlab = new THREE.Mesh(makeAngledPrismGeo(0.38, 0.21), cpMats.darkMetalMat);
     roofSlab.position.set(0, wallH + 0.19, 0);
     roofSlab.castShadow = true;
     roofSlab.receiveShadow = true;
     roofCapGroup.add(roofSlab);
 
-    // Top-most protruding dark crown louver lip following angled footprint
-    const crownLip = new THREE.Mesh(
-      makeAngledPrismGeo(0.36, 0.34),
-      cpMats.darkMetalMat,
-    );
+    const crownLip = new THREE.Mesh(makeAngledPrismGeo(0.36, 0.34), cpMats.darkMetalMat);
     crownLip.position.set(0, wallH + 0.44, 0);
     roofCapGroup.add(crownLip);
 
-    // Recessed rooftop mechanical penthouse
-    const mech = new THREE.Mesh(
-      new THREE.BoxGeometry(11.6, 2.2, 8.8),
-      cpMats.acpFlatMat,
-    );
-    mech.position.set(-2.5, wallH + 1.48, -3.2);
+    // Recessed rooftop mechanical penthouse aligned over the central elevator/core spine
+    const mech = new THREE.Mesh(new THREE.BoxGeometry(11.6, 2.2, 8.2), cpMats.acpFlatMat);
+    mech.position.set(1.2, wallH + 1.48, -6.4);
     mech.castShadow = true;
     roofCapGroup.add(mech);
-    const mechTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(11.9, 0.22, 9.1),
-      cpMats.darkMetalMat,
-    );
-    mechTrim.position.set(-2.5, wallH + 2.55, -3.2);
+    const mechTrim = new THREE.Mesh(new THREE.BoxGeometry(11.9, 0.22, 8.5), cpMats.darkMetalMat);
+    mechTrim.position.set(1.2, wallH + 2.55, -6.4);
     roofCapGroup.add(mechTrim);
 
     // Raise rear-east ACP core wing +2.2m above the glass tower crown
-    const wingCap = new THREE.Mesh(
-      new THREE.BoxGeometry(wingW, 2.35, wingD),
-      cpMats.acpWingMat,
-    );
+    const wingCap = new THREE.Mesh(new THREE.BoxGeometry(wingW, 2.35, wingD), cpMats.acpWingMat);
     wingCap.position.set(wingX, wallH + 1.05, wingZ);
     wingCap.castShadow = true;
     roofCapGroup.add(wingCap);
-    const wingLip = new THREE.Mesh(
-      new THREE.BoxGeometry(wingW + 0.16, 0.18, wingD + 0.16),
-      cpMats.darkMetalMat,
-    );
+    const wingLip = new THREE.Mesh(new THREE.BoxGeometry(wingW + 0.16, 0.18, wingD + 0.16), cpMats.darkMetalMat);
     wingLip.position.set(wingX, wallH + 2.28, wingZ);
     roofCapGroup.add(wingLip);
-  } else if (floorNum === 2 || floorNum === 13 || floorNum === 14) {
-    // Clean angled ceiling cap strictly on open custom floors
-    const ceil = new THREE.Mesh(
-      makeAngledPrismGeo(0.05, -0.15),
-      mats.whitePlaster,
-    );
+  } else if (floorNum === 1 || floorNum === 2 || floorNum === 13 || floorNum === 14) {
+    // Clean exact 8-vertex ceiling cap strictly on open custom floors
+    const ceil = new THREE.Mesh(makeAngledPrismGeo(0.05, -0.15), mats.whitePlaster);
     ceil.position.set(0, wallH + 0.005, 0);
     roofCapGroup.add(ceil);
   }
@@ -1700,7 +1740,7 @@ function buildSingleFloor(floorNum, mats, cpMats, animHandles, allInteractives) 
       shellSideGroup,
       shellBackGroup,
       roofCapGroup,
-      customRoofCapGroup: floorNum === 13 ? (custom.roofCapGroup || null) : null,
+      customRoofCapGroup: custom.roofCapGroup || null,
       holoGroup: custom.holoGroup,
       doorLeft: null,
       doorRight: null,

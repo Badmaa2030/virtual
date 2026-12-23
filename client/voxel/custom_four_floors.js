@@ -9,6 +9,7 @@
 
 import * as THREE from "three";
 import {
+  TOWER_ARCH,
   TOWER_FRONT_Z_E,
   TOWER_FRONT_Z_W,
   getTowerFootprintPoly,
@@ -704,76 +705,367 @@ function makeCustomMats() {
   return { wallCream, wallSoft, wallBrown, wallWood, blackSteel, bronze, gold, glass, glassDark, warmLed, cyanHolo };
 }
 
+// Reusable PickPack Group smart parcel locker builder (shared by Floor 1 Lobby & Floor 2 Open Office)
+function addPPBoxLocker(parent, ppX, ppZ, rotY = Math.PI * 0.5, unitCode = "PP055", colliders = null, { scaleXZ = 0.80, scaleY = 0.96 } = {}) {
+  const ppW = 1.06;
+  const ppH = 1.96;
+  const ppD = 0.54;
+  const frameT = 0.032;
+  const bayW = 0.105; // Narrow recessed central service/wiring bay
+  const colW = (ppW - frameT * 2 - bayW) * 0.5;
+  const innerH = ppH - frameT * 2;
+  const leftCX = -bayW * 0.5 - colW * 0.5;
+  const rightCX = bayW * 0.5 + colW * 0.5;
+  const frontZ = ppD * 0.5;
+
+  const ppG = new THREE.Group();
+  ppG.position.set(ppX, 0.02, ppZ);
+  ppG.rotation.y = rotY;
+  ppG.scale.set(scaleXZ, scaleY, scaleXZ);
+
+  const ppBlue = new THREE.MeshStandardMaterial({ color: "#2d68ab", roughness: 0.48, metalness: 0.22 });
+  const ppFrameBlue = new THREE.MeshStandardMaterial({ color: "#255894", roughness: 0.5, metalness: 0.24 });
+  const ppSeamMat = new THREE.MeshStandardMaterial({ color: "#15365e", roughness: 0.65 });
+  const ppCavityMat = new THREE.MeshStandardMaterial({ color: "#0d1014", roughness: 0.92, metalness: 0.05 });
+  const ppBlackMat = new THREE.MeshStandardMaterial({ color: "#1b1d21", roughness: 0.46, metalness: 0.28 });
+  const ppSilverMat = new THREE.MeshStandardMaterial({ color: "#c4cbd2", roughness: 0.24, metalness: 0.85 });
+  const ppWhiteMat = new THREE.MeshStandardMaterial({ color: "#f0f2f4", roughness: 0.4 });
+
+  // Solid outer cabinet chassis behind the open wiring bay
+  const backD = ppD - 0.18;
+  addBox(ppG, 0, 0, -ppD * 0.5 + backD * 0.5, ppW, ppH, backD, ppBlue);
+  // Left & right solid column bodies flanking the recessed center bay
+  addBox(ppG, -bayW * 0.5 - colW * 0.5 - frameT * 0.5, 0, 0, colW + frameT, ppH, ppD, ppBlue);
+  addBox(ppG, bayW * 0.5 + colW * 0.5 + frameT * 0.5, 0, 0, colW + frameT, ppH, ppD, ppBlue);
+  // Top cap & bottom plinth rail spanning full width across the bay opening
+  addBox(ppG, 0, ppH - frameT, 0, ppW, frameT, ppD + 0.008, ppFrameBlue);
+  addBox(ppG, 0, 0, 0, ppW, frameT + 0.012, ppD + 0.008, ppFrameBlue);
+  // Dark recessed interior walls of the central open wiring bay
+  addBox(ppG, 0, frameT, frontZ - 0.175, bayW - 0.004, innerH - 0.01, 0.018, ppCavityMat, { cast: false });
+  // Tiny mounting screw dots along the bottom plinth
+  for (const sx of [-ppW * 0.42, -ppW * 0.16, ppW * 0.42]) {
+    addBox(ppG, sx, 0.018, frontZ + 0.006, 0.012, 0.01, 0.004, ppBlackMat, { cast: false });
+  }
+
+  // Horizontal blue structural cross-brace mid-way inside the central wiring bay
+  addBox(ppG, 0, frameT + innerH * 0.52, frontZ - 0.055, bayW - 0.004, 0.026, 0.03, ppFrameBlue, { cast: false });
+
+  // Exposed green PCB controller board + glowing red/green status LEDs inside upper bay
+  const pcbY = frameT + innerH * 0.72;
+  addBox(ppG, 0, pcbY, frontZ - 0.155, bayW * 0.78, 0.17, 0.02, new THREE.MeshStandardMaterial({ color: "#1c3322", roughness: 0.7 }), { cast: false });
+  addBox(ppG, -0.015, pcbY + 0.11, frontZ - 0.142, 0.024, 0.032, 0.014, ppSilverMat, { cast: false });
+  addBox(ppG, 0.018, pcbY + 0.05, frontZ - 0.14, 0.012, 0.012, 0.008, new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2d20", emissiveIntensity: 1.8 }), { cast: false });
+  addBox(ppG, -0.012, pcbY + 0.04, frontZ - 0.14, 0.010, 0.010, 0.008, new THREE.MeshStandardMaterial({ color: "#34c759", emissive: "#28c74f", emissiveIntensity: 1.5 }), { cast: false });
+
+  // Multi-strand vertical wiring harness cables snaking down the dark center bay
+  const wireColors = ["#14161a", "#2b2f36", "#5e2220", "#8a754c", "#191c22"];
+  for (let wi = 0; wi < 6; wi++) {
+    const wx = -0.032 + (wi / 5) * 0.064;
+    const wz = frontZ - 0.12 - (wi % 2) * 0.022;
+    const pts = [
+      new THREE.Vector3(wx, frameT + innerH * 0.76, wz),
+      new THREE.Vector3(wx + (wi % 2 ? 0.012 : -0.012), frameT + innerH * 0.56, wz + 0.015),
+      new THREE.Vector3(wx * 0.7, frameT + innerH * 0.34, wz),
+      new THREE.Vector3(wx + (wi % 2 ? -0.01 : 0.01), frameT + innerH * 0.12, wz + 0.012),
+      new THREE.Vector3(wx * 0.5, frameT + 0.02, wz - 0.01),
+    ];
+    const wGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0045, 5, false);
+    const wMesh = new THREE.Mesh(wGeo, new THREE.MeshStandardMaterial({ color: wireColors[wi % wireColors.length], roughness: 0.75 }));
+    ppG.add(wMesh);
+  }
+
+  // Left column: 10 asymmetric stacked parcel doors matching photo proportions (top → bottom)
+  const leftFracs = [0.195, 0.095, 0.062, 0.062, 0.062, 0.062, 0.115, 0.115, 0.116, 0.116];
+  let curY = ppH - frameT;
+  leftFracs.forEach((f, idx) => {
+    const dh = innerH * f;
+    const doorY = curY - dh;
+    addBox(ppG, leftCX, doorY + 0.003, frontZ + 0.004, colW - 0.008, dh - 0.006, 0.012, ppBlue, { cast: false });
+    addBox(ppG, leftCX, doorY, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
+    if (idx === 2) addBox(ppG, leftCX - colW * 0.44, doorY + dh - 0.022, frontZ + 0.012, 0.016, 0.018, 0.004, ppWhiteMat, { cast: false });
+    if (idx === 3) addBox(ppG, leftCX + colW * 0.44, doorY + dh - 0.022, frontZ + 0.012, 0.016, 0.018, 0.004, ppWhiteMat, { cast: false });
+    curY = doorY;
+  });
+  // Vertical crisp reveal borders flanking left & right column inner edges
+  addBox(ppG, -bayW * 0.5 - colW - 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
+  addBox(ppG, -bayW * 0.5 + 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
+  addBox(ppG, bayW * 0.5 - 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
+  addBox(ppG, bayW * 0.5 + colW + 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
+
+  // Right column top large door (~19.5% matching left #1)
+  let rCurY = ppH - frameT;
+  const rTopH = innerH * 0.195;
+  addBox(ppG, rightCX, rCurY - rTopH + 0.003, frontZ + 0.004, colW - 0.008, rTopH - 0.006, 0.012, ppBlue, { cast: false });
+  addBox(ppG, rightCX, rCurY - rTopH, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
+  rCurY -= rTopH;
+
+  // Right column kiosk control panel (~37.5% height)
+  const kioskH = innerH * 0.375;
+  const kioskY0 = rCurY - kioskH;
+  addBox(ppG, rightCX, kioskY0 + 0.003, frontZ + 0.004, colW - 0.008, kioskH - 0.006, 0.012, ppBlue, { cast: false });
+  addBox(ppG, rightCX, kioskY0, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
+
+  // Speaker dot grilles + barcode scanner + key lock below screen
+  const botRowY = kioskY0 + 0.048;
+  const keyLock = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.014, 12), ppBlackMat);
+  keyLock.rotation.x = Math.PI * 0.5;
+  keyLock.position.set(rightCX - 0.135, botRowY, frontZ + 0.011);
+  ppG.add(keyLock);
+  const keyCore = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.016, 10), ppSilverMat);
+  keyCore.rotation.x = Math.PI * 0.5;
+  keyCore.position.set(rightCX - 0.135, botRowY, frontZ + 0.012);
+  ppG.add(keyCore);
+  addBox(ppG, rightCX + 0.01, botRowY - 0.022, frontZ + 0.010, 0.048, 0.044, 0.008, new THREE.MeshStandardMaterial({ color: "#b6b9be", roughness: 0.3 }), { cast: false });
+  addBox(ppG, rightCX + 0.01, botRowY - 0.011, frontZ + 0.014, 0.022, 0.022, 0.006, ppBlackMat, { cast: false });
+  const spkTex = makeSignTexture(64, 64, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "#122742";
+    for (let ry = 10; ry <= 54; ry += 11) {
+      for (let rx = 10; rx <= 54; rx += 11) {
+        if (Math.hypot(rx - 32, ry - 32) <= 24) {
+          g.beginPath(); g.arc(rx, ry, 2.8, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+  });
+  const spkMat = new THREE.MeshStandardMaterial({ map: spkTex, transparent: true, roughness: 0.6 });
+  for (const sxOff of [-0.068, 0.088]) {
+    const spk = new THREE.Mesh(new THREE.PlaneGeometry(0.048, 0.048), spkMat);
+    spk.position.set(rightCX + sxOff, botRowY, frontZ + 0.013);
+    ppG.add(spk);
+  }
+
+  // Hardware above & beside touchscreen
+  const topBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 14), ppSilverMat);
+  topBtn.rotation.x = Math.PI * 0.5;
+  topBtn.position.set(rightCX - 0.135, kioskY0 + kioskH - 0.042, frontZ + 0.011);
+  ppG.add(topBtn);
+  const camDot = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10), ppBlackMat);
+  camDot.rotation.x = Math.PI * 0.5;
+  camDot.position.set(rightCX + 0.005, kioskY0 + kioskH - 0.042, frontZ + 0.011);
+  ppG.add(camDot);
+  const stickerTex = makeSignTexture(64, 64, (g, w, h) => {
+    g.fillStyle = "#182334"; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "#d0dae6"; g.lineWidth = 3; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "#8bc8ff"; g.lineWidth = 4; g.beginPath(); g.moveTo(14, 42); g.lineTo(50, 22); g.stroke();
+  });
+  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.025, 16), new THREE.MeshStandardMaterial({ map: stickerTex, roughness: 0.35 }));
+  badge.position.set(rightCX + 0.145, kioskY0 + kioskH - 0.045, frontZ + 0.013);
+  ppG.add(badge);
+  const greenRing = new THREE.Mesh(new THREE.CircleGeometry(0.018, 14), new THREE.MeshStandardMaterial({ color: "#2c8284", roughness: 0.45 }));
+  greenRing.position.set(rightCX - 0.172, kioskY0 + kioskH * 0.52, frontZ + 0.013);
+  ppG.add(greenRing);
+
+  // High-contrast vertical PickPack Group touchscreen bezel & procedural screen UI
+  const scrW = 0.275;
+  const scrH = 0.475;
+  const scrCY = kioskY0 + kioskH * 0.525;
+  addBox(ppG, rightCX, scrCY - scrH * 0.5 - 0.008, frontZ + 0.008, scrW + 0.016, scrH + 0.016, 0.01, ppBlackMat, { cast: false });
+  const ppScreenTex = makeSignTexture(256, 448, (g, w, h) => {
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#101a2a");
+    bg.addColorStop(0.14, "#153d6e");
+    bg.addColorStop(0.45, "#0d75d4");
+    bg.addColorStop(1, "#00b2f5");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#192638"; g.fillRect(0, 0, w, 18);
+    g.fillStyle = "#e05a4a"; g.fillRect(6, 5, 22, 8);
+    g.fillStyle = "#52c46a"; g.fillRect(34, 5, 22, 8);
+    g.fillStyle = "#3c8ce0"; g.fillRect(62, 5, 44, 8);
+    g.fillStyle = "rgba(18,32,54,0.85)"; g.fillRect(0, 18, w, 46);
+    g.strokeStyle = "#ffffff"; g.lineWidth = 4;
+    g.strokeRect(18, 28, 24, 24);
+    g.fillStyle = "#ffffff"; g.font = "700 18px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("P", 30, 41);
+    g.fillStyle = "rgba(255,255,255,0.22)";
+    g.fillRect(54, 28, 72, 24);
+    g.fillStyle = "#ffffff"; g.font = "700 17px sans-serif"; g.textAlign = "center";
+    g.fillText(unitCode, 90, 41);
+    g.fillStyle = "rgba(10,20,38,0.34)";
+    g.fillRect(46, 86, w - 92, 118);
+    g.fillStyle = "#ffffff";
+    g.font = "700 20px sans-serif";
+    g.fillText("НАМАЙГ", w * 0.5, 130);
+    g.fillText("УНШУУЛААД", w * 0.5, 154);
+    g.fillStyle = "#f7fbff";
+    g.fillRect(68, 174, 120, 120);
+    g.fillStyle = "#101b2c";
+    const cell = 9;
+    const qx0 = 79;
+    const qy0 = 185;
+    for (let r = 0; r < 11; r++) {
+      for (let c = 0; c < 11; c++) {
+        const inFinder = (r < 4 && c < 4) || (r < 4 && c > 6) || (r > 6 && c < 4);
+        if (!inFinder && ((r * 7 + c * 5 + r * c * 3) % 2 === 0)) {
+          g.fillRect(qx0 + c * cell, qy0 + r * cell, cell - 1, cell - 1);
+        }
+      }
+    }
+    const drawFinder = (fx, fy) => {
+      g.fillStyle = "#101b2c"; g.fillRect(fx, fy, 27, 27);
+      g.fillStyle = "#f7fbff"; g.fillRect(fx + 4, fy + 4, 19, 19);
+      g.fillStyle = "#101b2c"; g.fillRect(fx + 8, fy + 8, 11, 11);
+    };
+    drawFinder(qx0, qy0);
+    drawFinder(qx0 + 8 * cell, qy0);
+    drawFinder(qx0, qy0 + 8 * cell);
+    g.fillStyle = "#ffffff";
+    g.font = "700 18px sans-serif";
+    g.fillText("АППЛИКЕЙШНЭЭ", w * 0.5, 320);
+    g.fillText("ТАТААРАЙ", w * 0.5, 342);
+    g.fillStyle = "rgba(255,255,255,0.82)";
+    g.font = "600 10px sans-serif";
+    g.fillText("PickPack Group   7777-9090", w * 0.5, 392);
+    g.strokeStyle = "rgba(255,255,255,0.38)";
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(w * 0.5, 444, 42, Math.PI, 0); g.stroke();
+    g.strokeStyle = "#ffffff"; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(w * 0.5 - 9, 434); g.lineTo(w * 0.5, 424); g.lineTo(w * 0.5 + 9, 434); g.stroke();
+  });
+  addSignPlane(ppG, scrW, scrH, ppScreenTex, rightCX, scrCY, frontZ + 0.015, 0, true);
+  rCurY = kioskY0;
+
+  // Right column bottom: 4 equal stacked medium-tall parcel doors
+  const rBotH = (rCurY - frameT) / 4;
+  for (let i = 0; i < 4; i++) {
+    const doorY = rCurY - rBotH;
+    addBox(ppG, rightCX, doorY + 0.003, frontZ + 0.004, colW - 0.008, rBotH - 0.006, 0.012, ppBlue, { cast: false });
+    addBox(ppG, rightCX, doorY, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
+    rCurY = doorY;
+  }
+
+  // Distinctive top-mounted angled matte-black bracket / scanner hood over the right column
+  const hoodX = rightCX - 0.04;
+  const hoodShape = new THREE.Shape();
+  hoodShape.moveTo(-0.11, 0);
+  hoodShape.lineTo(0.11, 0);
+  hoodShape.lineTo(0.11, 0.055);
+  hoodShape.lineTo(-0.07, 0.145);
+  hoodShape.lineTo(-0.11, 0.145);
+  hoodShape.closePath();
+  const hoodGeo = new THREE.ExtrudeGeometry(hoodShape, { depth: 0.18, bevelEnabled: false });
+  hoodGeo.translate(0, 0, -0.09);
+  const hoodMesh = new THREE.Mesh(hoodGeo, ppBlackMat);
+  hoodMesh.position.set(hoodX, ppH, frontZ - 0.13);
+  hoodMesh.castShadow = true;
+  ppG.add(hoodMesh);
+  addBox(ppG, hoodX + 0.005, ppH + 0.045, frontZ - 0.038, 0.16, 0.012, 0.012, ppWhiteMat, { rotY: 0, cast: false });
+
+  parent.add(ppG);
+  if (colliders) {
+    const rotSwap = Math.abs(Math.sin(rotY)) > 0.7;
+    colliders.push({
+      x: ppX,
+      z: ppZ,
+      hw: (rotSwap ? ppD : ppW) * scaleXZ * 0.52 + 0.05,
+      hd: (rotSwap ? ppW : ppD) * scaleXZ * 0.52 + 0.05,
+    });
+  }
+  return ppG;
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // FLOOR 1 — CENTRAL PARK GROUND-FLOOR LOBBY
 // ═════════════════════════════════════════════════════════════════════════════
 function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
-  // Coordinates directly from four-floors-virtual.html (LOBBY plan: 557 × 457 px)
-  const cx = 330;
-  const cy = 210;
-  const S = 0.058; // ~22.6m × 16.8m
-  const px = (x) => (x - cx) * S;
-  const pz = (y) => (y - cy) * S;
+  // Unified world-coordinate Ground-Floor Lobby aligned 1:1 to TOWER_ARCH (8-vertex CAD footprint),
+  // exterior storefronts (Main Entrance Canopy + SW Segafredo wing), and stacked Lift/Staircase cores.
+  const A = TOWER_ARCH;
+  const frontInfo = getTowerFrontInfo();
+  const swInfo = frontInfo.swWing;
+  const INSET = 0.16;
+  const basePoly = getTowerFootprintPoly(-INSET);
+  const xW = A.xW + INSET;
+  const xE = A.xE - INSET;
+  const zN = A.zN + INSET;
+  const neX = A.neX - INSET;
+  const neZ = A.neZ;
+  const swStepX = A.swStepX;
+  const zMainAt = (x) => getTowerFrontZ(x) - INSET / frontInfo.nz;
+  const zWingAt = (x) => {
+    const t = (x - A.xW) / (A.swStepX - A.xW);
+    return A.swWingZW + t * (A.swStepZWing - A.swWingZW) - INSET / swInfo.nz;
+  };
+  const zSE = zMainAt(xE);
+  const zSWMain = zMainAt(swStepX);
+  const zSWWingE = zWingAt(swStepX);
+  const zSWWingW = zWingAt(xW);
 
-  // Rotate entire Floor 1 rigidly by 180° around Y so the Main Entrance & Segafredo storefront face the front plaza (+Z)
-  const f1ColStart = colliders.length;
-  const f1IntStart = interactives.length;
   const root = new THREE.Group();
-  root.rotation.y = Math.PI;
   worldRoot.add(root);
 
   const frontGroup = new THREE.Group();
   const roofCapGroup = new THREE.Group();
   const holoGroup = new THREE.Group();
 
-  // Glazed north-west wall line & recessed main entrance doorway from LOBBY plan
-  const GL = (x) => 66 + (x - 248) * 0.3547;
-  const D0 = [262, GL(262)];
-  const D1 = [318, GL(318)];
-  const frontLineY = D1[1]; // Straight front facade alignment (~90.83) from Main Entrance across coffee shop to outer corner
-  const N = [0.334, -0.943];
-  const R0 = [D0[0] + N[0] * 14, D0[1] + N[1] * 14];
-  const R1 = [D1[0] + N[0] * 14, D1[1] + N[1] * 14];
-  const doorMid = [(D0[0] + D1[0]) * 0.5, (D0[1] + D1[1]) * 0.5];
-  const doorAng = -Math.atan2(D1[1] - D0[1], D1[0] - D0[0]); // ~ -0.34 rad
-
-  const basePoly = [
-    [135, 95], [240, 86], [248, 66], D0, R0, R1, D1, [422, frontLineY], [525, frontLineY], [522, 352], [135, 355],
-  ].map(([x, y]) => [px(x), pz(y)]);
-
+  // Polished white-cream marble atrium slab covering the exact 8-vertex tower footprint
   const marbleTex = makeFloorTexture("marble_white", 1, 1);
   const marbleMat = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.24, metalness: 0.06 });
   root.add(makeSlabMesh(basePoly, SLAB_H, marbleMat, 0));
   holoGroup.add(makeEdgeLoop(basePoly, 0.05, "#39e3ff"));
   holoGroup.add(makeEdgeLoop(basePoly, WALL_H, "#39e3ff"));
 
-  // Diagonal dark entrance carpet runner from the main glazed entrance door to the elevators
+  // Main Entrance position along the angled South facade — exact match to exterior Canopy (lobX = -1.6 on southWrap)!
+  const lobLocalX = -1.6;
+  const cosF = Math.cos(frontInfo.rotY);
+  const sinF = Math.sin(frontInfo.rotY);
+  // Tangent along main South facade West->East is (cosF, -sinF) = (+dx/len, +dz/len); outward normal is (nx, nz)
+  const doorMidX = frontInfo.midX + cosF * lobLocalX - frontInfo.nx * INSET;
+  const doorMidZ = frontInfo.midZ - sinF * lobLocalX - frontInfo.nz * INSET;
+  const doorW = 4.60;
+  const recessD = 0.88;
+  const portalH = 3.04;
+  const d0X = doorMidX - cosF * (doorW * 0.5);
+  const d0Z = doorMidZ + sinF * (doorW * 0.5);
+  const d1X = doorMidX + cosF * (doorW * 0.5);
+  const d1Z = doorMidZ - sinF * (doorW * 0.5);
+
+  // Diagonal dark entrance carpet runner sweeping from Main Entrance directly to the stacked Lift Lobby threshold mat
+  const liftMidX = (A.liftBX + A.liftAX) * 0.5; // 7.28
   const runnerPoly = [
-    [140, 310], [205, 310], [306, 86], [254, 68],
-  ].map(([x, y]) => [px(x), pz(y)]);
+    [d0X - frontInfo.nx * 0.65, d0Z - frontInfo.nz * 0.65],
+    [d1X - frontInfo.nx * 0.65, d1Z - frontInfo.nz * 0.65],
+    [7.55, A.elevDoorZ + 2.25],
+    [A.elevShaftX0 + 0.12, A.elevDoorZ + 2.25],
+  ];
   root.add(makeFloorTintMesh(runnerPoly, "#3b3e44", 0.024, { roughness: 0.9 }));
 
-  const elevStripBg = [
-    [138, 312], [212, 312], [212, 354], [138, 354],
-  ].map(([x, y]) => [px(x), pz(y)]);
-  root.add(makeFloorTintMesh(elevStripBg, "#e2ddd4", 0.02, { roughness: 0.45 }));
-  const elevStrip = [
-    [138, 308], [212, 308], [212, 348], [138, 348],
-  ].map(([x, y]) => [px(x), pz(y)]);
-  root.add(makeFloorTintMesh(elevStrip, "#3b3e44", 0.025, { roughness: 0.9 }));
+  // Elevator threshold stone surround & dark mat directly in front of Lift B & Lift A
+  root.add(makeFloorTintMesh(
+    [[A.elevShaftX0 - 0.12, A.elevDoorZ + 0.08], [A.elevShaftX1 + 0.12, A.elevDoorZ + 0.08], [A.elevShaftX1 + 0.12, A.elevDoorZ + 2.55], [A.elevShaftX0 - 0.12, A.elevDoorZ + 2.55]],
+    "#e2ddd4",
+    0.02,
+    { roughness: 0.45 },
+  ));
+  root.add(makeFloorTintMesh(
+    [[A.elevShaftX0 + 0.12, A.elevDoorZ + 0.18], [A.elevShaftX1 - 0.12, A.elevDoorZ + 0.18], [A.elevShaftX1 - 0.12, A.elevDoorZ + 2.25], [A.elevShaftX0 + 0.12, A.elevDoorZ + 2.25]],
+    "#3b3e44",
+    0.025,
+    { roughness: 0.9 },
+  ));
 
-  // Perimeter walls matching drawLobby3d
-  // West cream wall behind Reception & CENTRAL PARK sign
-  addWallSeg(root, px(135), pz(95), px(135), pz(355), WALL_H, 0.24, cm.wallCream, { colliders });
-  // Top north-west cream walls (Smart Store & Directory wall + short return to glazed corner)
-  addWallSeg(root, px(135), pz(95), px(240), pz(86), WALL_H, 0.24, cm.wallCream, { colliders });
-  addWallSeg(root, px(240), pz(86), px(248), pz(66), WALL_H, 0.24, cm.wallCream, { colliders });
+  // ── Outer Perimeter Architecture (Exact 8-vertex alignment with exterior shell) ──
+  // 1. North core solid wall (-15.19..-14.64 -> +13.39..-14.64)
+  addWallSeg(root, xW, zN, neX, zN, WALL_H, 0.24, cm.wallCream, { colliders });
+  // 2. NE Staircase core enclosure (x = 9.81..13.39, z = -14.64..-5.99 — stacked with Floors 2, 13, 14!)
+  addWallSeg(root, neX, zN, neX, neZ, WALL_H, 0.24, cm.wallCream, { colliders });
+  addWallSeg(root, A.stairX0, zN, A.stairX0, neZ, WALL_H, 0.22, cm.wallCream, { colliders });
+  addWallSeg(root, A.stairX0, neZ, neX, neZ, WALL_H, 0.24, cm.wallCream, { colliders });
+  // 3. NE setback glass return + East panoramic storefront glass (in frontGroup for clean cutaway)
+  addGlassWallSeg(frontGroup, neX, neZ, xE, neZ, WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, xE, neZ, xE, zSE, WALL_H, cm.glass, cm.blackSteel);
+  // 4. Main South angled glazed storefront flanking the Main Entrance Portal (in frontGroup)
+  addGlassWallSeg(frontGroup, swStepX, zSWMain, d0X, d0Z, WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, d1X, d1Z, xE, zSE, WALL_H, cm.glass, cm.blackSteel);
+  // 5. SW glass step-in return (x = -8.59, z = 2.93..5.31)
+  addGlassWallSeg(frontGroup, swStepX, zSWMain, swStepX, zSWWingE, WALL_H, cm.glass, cm.blackSteel);
+  // 6. West wall matching exterior West window opening (z = -12.14..-8.29 glass bay, solid flanks)
+  addWallSeg(root, xW, zN, xW, A.westWinZ0, WALL_H, 0.24, cm.wallCream, { colliders });
+  addGlassWallSeg(root, xW, A.westWinZ0, xW, A.westWinZ1, WALL_H, cm.glassDark, cm.blackSteel);
+  addWallSeg(root, xW, A.westWinZ1, xW, zSWWingW, WALL_H, 0.24, cm.wallCream, { colliders });
 
-  // Front glazed curtain wall: right wing to Main Entrance + straight glass wall from Main Entrance (D1) to Segafredo ([422, frontLineY])
-  addGlassWallSeg(root, px(248), pz(66), px(D0[0]), pz(D0[1]), WALL_H, cm.glass, cm.blackSteel);
-  addGlassWallSeg(root, px(D1[0]), pz(D1[1]), px(422), pz(frontLineY), WALL_H, cm.glass, cm.blackSteel);
-
-  // Shared materials for the two distinct street entrances (matching real building facade photo)
+  // Shared materials for Main Building Entrance & Segafredo Street Storefront
   const entranceMat = {
     claddingLight: new THREE.MeshStandardMaterial({ color: "#e3e6eb", roughness: 0.42, metalness: 0.14 }),
     claddingSeam: new THREE.MeshStandardMaterial({ color: "#aeb4be", roughness: 0.55 }),
@@ -789,23 +1081,17 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     frostedStrip: new THREE.MeshStandardMaterial({ color: "#eef3f7", transparent: true, opacity: 0.62, roughness: 0.35 }),
   };
 
-  // ── A. MAIN BUILDING ENTRANCE (D0..D1: Deep Recessed Modern Glass Portal) ──
-  // Local frame of mainEntG: origin at doorMid (D0..D1), +X along D0->D1, -Z outward toward street (N), +Z into lobby
-  const doorW = Math.hypot(D1[0] - D0[0], D1[1] - D0[1]) * S; // ~3.45m
-  const recessD = 14 * S; // ~0.812m deep portal recess (R0..R1 sits at z = -recessD)
-  const portalH = 3.04;
+  // ── A. MAIN BUILDING ENTRANCE (Deep Recessed Modern Glass Portal aligned to Exterior Canopy) ──
+  // Local frame: +X runs West->East along South facade, +Z faces OUTWARD toward plaza, -Z faces INWARD into lobby
   const mainEntG = new THREE.Group();
-  mainEntG.position.set(px(doorMid[0]), 0, pz(doorMid[1]));
-  mainEntG.rotation.y = doorAng;
+  mainEntG.position.set(doorMidX, 0, doorMidZ);
+  mainEntG.rotation.y = frontInfo.rotY;
 
-  // Full-height white-aluminum architectural facade header & flanking portal piers (matching tower exterior cladding)
-  addBox(mainEntG, 0, portalH, -recessD + 0.10, doorW + 0.52, WALL_H - portalH, 0.22, entranceMat.claddingLight);
-  addBox(mainEntG, -doorW * 0.5 - 0.16, 0, -recessD + 0.10, 0.34, WALL_H, 0.24, entranceMat.claddingLight);
-  addBox(mainEntG, doorW * 0.5 + 0.16, 0, -recessD + 0.10, 0.34, WALL_H, 0.24, entranceMat.claddingLight);
-  // Subtle horizontal panel seam on light cladding header
-  addBox(mainEntG, 0, WALL_H - 0.04, -recessD - 0.015, doorW + 0.52, 0.04, 0.02, entranceMat.claddingSeam, { cast: false });
+  addBox(mainEntG, 0, portalH, -0.06, doorW + 0.52, WALL_H - portalH, 0.22, entranceMat.claddingLight);
+  addBox(mainEntG, -doorW * 0.5 - 0.16, 0, -0.06, 0.34, WALL_H, 0.24, entranceMat.claddingLight);
+  addBox(mainEntG, doorW * 0.5 + 0.16, 0, -0.06, 0.34, WALL_H, 0.24, entranceMat.claddingLight);
+  addBox(mainEntG, 0, WALL_H - 0.04, 0.055, doorW + 0.52, 0.04, 0.02, entranceMat.claddingSeam, { cast: false });
 
-  // Clean architectural "CENTRAL PARK · MAIN ENTRANCE" brushed sign centered on the portal header
   const mainSignTex = makeSignTexture(512, 96, (g, w, h) => {
     g.fillStyle = "#e3e6eb"; g.fillRect(0, 0, w, h);
     g.fillStyle = "#1e242d"; g.font = "700 32px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -813,124 +1099,103 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     g.fillStyle = "#6a7380"; g.font = "600 16px sans-serif";
     g.fillText("MAIN ENTRANCE", w * 0.5, h * 0.76);
   });
-  addSignPlane(mainEntG, 2.10, 0.40, mainSignTex, 0, portalH + (WALL_H - portalH) * 0.5, -recessD - 0.016, Math.PI, false);
+  addSignPlane(mainEntG, 2.35, 0.44, mainSignTex, 0, portalH + (WALL_H - portalH) * 0.5, 0.06, 0, false);
 
-  // Deep dark-charcoal aluminum recessed portal cheeks & recessed soffit ceiling with 3 warm downlights
+  // Dark-charcoal recessed vestibule cheeks & soffit ceiling with 3 warm downlights
   addBox(mainEntG, -doorW * 0.5 + 0.05, 0, -recessD * 0.5, 0.10, portalH, recessD + 0.06, entranceMat.charcoalPortal);
   addBox(mainEntG, doorW * 0.5 - 0.05, 0, -recessD * 0.5, 0.10, portalH, recessD + 0.06, entranceMat.charcoalPortal);
   addBox(mainEntG, 0, portalH - 0.08, -recessD * 0.5, doorW, 0.10, recessD + 0.08, entranceMat.charcoalPortal);
-  // Thin gold floor threshold inlay strips on recess flanks
   addBox(mainEntG, -doorW * 0.5 + 0.10, 0.02, -recessD * 0.5, 0.04, 0.05, recessD, cm.gold, { cast: false });
   addBox(mainEntG, doorW * 0.5 - 0.10, 0.02, -recessD * 0.5, 0.04, 0.05, recessD, cm.gold, { cast: false });
-  for (const lx of [-0.95, 0, 0.95]) {
+  for (const lx of [-1.2, 0, 1.2]) {
     const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 12), entranceMat.soffitLed);
     dl.position.set(lx, portalH - 0.085, -recessD * 0.52);
     mainEntG.add(dl);
   }
 
-  // Recessed full-height clear glass double entrance doors + sidelights + glass transom (at z = 0)
-  const mDoorLeafW = 0.92;
-  const mDoorH = 2.38;
-  // Horizontal transom beam across full portal width
-  addBox(mainEntG, 0, mDoorH, 0, doorW - 0.16, 0.08, 0.10, entranceMat.charcoalPortal);
-  // Clear glass transom pane above doors (y = 2.46..2.96)
-  addBox(mainEntG, 0, mDoorH + 0.08, 0, doorW - 0.20, portalH - mDoorH - 0.16, 0.03, cm.glass, { cast: false });
-  // Vertical mullions separating double doors from sidelights
+  // Recessed full-height clear glass double entrance doors + sidelights + glass transom (at z = -recessD)
+  const mDoorLeafW = 1.02;
+  const mDoorH = 2.42;
+  const doorPlaneZ = -recessD;
+  addBox(mainEntG, 0, mDoorH, doorPlaneZ, doorW - 0.16, 0.08, 0.10, entranceMat.charcoalPortal);
+  addBox(mainEntG, 0, mDoorH + 0.08, doorPlaneZ, doorW - 0.20, portalH - mDoorH - 0.16, 0.03, cm.glass, { cast: false });
   for (const sx of [-mDoorLeafW - 0.02, mDoorLeafW + 0.02]) {
-    addBox(mainEntG, sx, 0, 0, 0.06, portalH - 0.08, 0.10, entranceMat.charcoalPortal);
+    addBox(mainEntG, sx, 0, doorPlaneZ, 0.06, portalH - 0.08, 0.10, entranceMat.charcoalPortal);
   }
-  // Left & Right clear glass sidelights
-  const sideW = Math.max(0.18, (doorW - 0.24 - mDoorLeafW * 2) * 0.5);
+  const sideW = Math.max(0.24, (doorW - 0.24 - mDoorLeafW * 2) * 0.5);
   for (const dir of [-1, 1]) {
     const slX = dir * (mDoorLeafW + 0.05 + sideW * 0.5);
-    addBox(mainEntG, slX, 0.04, 0, sideW, mDoorH - 0.04, 0.03, cm.glass, { cast: false });
-    addBox(mainEntG, slX, 0.02, 0, sideW, 0.12, 0.06, entranceMat.charcoalPortal, { cast: false });
+    addBox(mainEntG, slX, 0.04, doorPlaneZ, sideW, mDoorH - 0.04, 0.03, cm.glass, { cast: false });
+    addBox(mainEntG, slX, 0.02, doorPlaneZ, sideW, 0.12, 0.06, entranceMat.charcoalPortal, { cast: false });
   }
-  // Twin commercial glass double doors with slim black frames, frosted safety band & tall brushed-stainless pull handles
   for (const dir of [-1, 1]) {
     const leafX = dir * (mDoorLeafW * 0.5 + 0.01);
-    // Slim top/bottom rails & vertical stiles
-    addBox(mainEntG, leafX, 0.02, 0, mDoorLeafW - 0.02, 0.14, 0.055, entranceMat.charcoalPortal);
-    addBox(mainEntG, leafX, mDoorH - 0.09, 0, mDoorLeafW - 0.02, 0.09, 0.055, entranceMat.charcoalPortal);
-    addBox(mainEntG, leafX - mDoorLeafW * 0.46, 0.02, 0, 0.05, mDoorH - 0.02, 0.055, entranceMat.charcoalPortal);
-    addBox(mainEntG, leafX + mDoorLeafW * 0.46, 0.02, 0, 0.05, mDoorH - 0.02, 0.055, entranceMat.charcoalPortal);
-    // Clear glass door leaf + subtle waist-height frosted architectural safety strip
-    addBox(mainEntG, leafX, 0.16, 0, mDoorLeafW - 0.10, mDoorH - 0.25, 0.025, cm.glass, { cast: false });
-    addBox(mainEntG, leafX, 1.05, -0.018, mDoorLeafW - 0.14, 0.12, 0.008, entranceMat.frostedStrip, { cast: false });
-    // Tall brushed-stainless tubular pull bars (both exterior & interior)
-    const hX = dir * 0.12;
+    addBox(mainEntG, leafX, 0.02, doorPlaneZ, mDoorLeafW - 0.02, 0.14, 0.055, entranceMat.charcoalPortal);
+    addBox(mainEntG, leafX, mDoorH - 0.09, doorPlaneZ, mDoorLeafW - 0.02, 0.09, 0.055, entranceMat.charcoalPortal);
+    addBox(mainEntG, leafX - mDoorLeafW * 0.46, 0.02, doorPlaneZ, 0.05, mDoorH - 0.02, 0.055, entranceMat.charcoalPortal);
+    addBox(mainEntG, leafX + mDoorLeafW * 0.46, 0.02, doorPlaneZ, 0.05, mDoorH - 0.02, 0.055, entranceMat.charcoalPortal);
+    addBox(mainEntG, leafX, 0.16, doorPlaneZ, mDoorLeafW - 0.10, mDoorH - 0.25, 0.025, cm.glass, { cast: false });
+    addBox(mainEntG, leafX, 1.05, doorPlaneZ + 0.018, mDoorLeafW - 0.14, 0.12, 0.008, entranceMat.frostedStrip, { cast: false });
+    const hX = dir * 0.14;
     for (const hSide of [-1, 1]) {
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.92, 8), entranceMat.chromeHandle);
-      bar.position.set(hX, 1.18, hSide * 0.075);
+      bar.position.set(hX, 1.18, doorPlaneZ + hSide * 0.075);
       mainEntG.add(bar);
       for (const py of [0.80, 1.56]) {
         const standoff = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 6), entranceMat.chromeHandle);
         standoff.rotation.x = Math.PI * 0.5;
-        standoff.position.set(hX, py, hSide * 0.045);
+        standoff.position.set(hX, py, doorPlaneZ + hSide * 0.045);
         mainEntG.add(standoff);
       }
     }
   }
-  // Recessed dark entrance floor mat inside portal + 3-step light-grey granite entrance stairs descending to plaza
   addBox(mainEntG, 0, 0.022, -recessD * 0.46, doorW - 0.36, 0.018, recessD * 0.78, entranceMat.welcomeMat, { cast: false });
-  addBox(mainEntG, 0, -0.09, -recessD - 0.18, doorW + 0.95, 0.09, 0.42, entranceMat.graniteStep);
-  addBox(mainEntG, 0, -0.18, -recessD - 0.46, doorW + 1.35, 0.09, 0.42, entranceMat.graniteStep);
-  addBox(mainEntG, 0, -0.28, -recessD - 0.74, doorW + 1.75, 0.10, 0.42, entranceMat.graniteRiser);
+  addBox(mainEntG, 0, -0.09, 0.24, doorW + 0.95, 0.09, 0.42, entranceMat.graniteStep);
+  addBox(mainEntG, 0, -0.18, 0.52, doorW + 1.35, 0.09, 0.42, entranceMat.graniteStep);
+  addBox(mainEntG, 0, -0.28, 0.80, doorW + 1.75, 0.10, 0.42, entranceMat.graniteRiser);
   root.add(mainEntG);
-  // Outer step recess slab tint
-  root.add(makeFloorTintMesh([D0, R0, R1, D1].map(([x, y]) => [px(x), pz(y)]), "#c9c4ba", 0.021, { roughness: 0.65 }));
 
-  // ── B. SEGAFREDO ESPRESSO COFFEE SHOP ENTRANCE (422,frontLineY -> 525,frontLineY) ──
-  // Aligned straight along the red-marked front boundary connecting flush to the middle glass wall & outer café glass corner!
-  const cafeX0 = px(422); const cafeZ0 = pz(frontLineY);
-  const cafeX1 = px(525); const cafeZ1 = pz(frontLineY);
-  const cafeLen = Math.hypot(cafeX1 - cafeX0, cafeZ1 - cafeZ0); // ~5.974m
-  const cafeAng = -Math.atan2(cafeZ1 - cafeZ0, cafeX1 - cafeX0);
+  // ── B. SEGAFREDO ESPRESSO 2-STOREY CAFÉ (Exact SW Angled Wing: x = -15.19..-8.59, z = -14.64..zWing) ──
+  const cafeLen = Math.hypot(swStepX - xW, zSWWingE - zSWWingW); // ~7.08 m
+  const cafeMidX = (xW + swStepX) * 0.5;
+  const cafeMidZ = (zSWWingW + zSWWingE) * 0.5;
   const cafeG = new THREE.Group();
-  cafeG.position.set((cafeX0 + cafeX1) * 0.5, 0, (cafeZ0 + cafeZ1) * 0.5);
-  cafeG.rotation.y = cafeAng;
-  // In cafeG local space: -Z faces OUTWARD toward street/viewer; when viewing -Z face, +X is viewer's LEFT, -X is viewer's RIGHT
+  cafeG.position.set(cafeMidX, 0, cafeMidZ);
+  cafeG.rotation.y = swInfo.rotY;
+  // In cafeG local space: +Z faces OUTWARD toward plaza/street, -Z faces INWARD into café
 
-  const cDoorOpenW = 2.16;
+  const cDoorOpenW = 2.24;
   const cDoorTopY = 2.66;
-  const sidePierW = (cafeLen - cDoorOpenW) * 0.5; // ~1.907m per side
+  const sidePierW = (cafeLen - cDoorOpenW) * 0.5;
 
-  // Matte dark-charcoal composite portal cladding walls (left pier, right pier, upper lintel)
   addBox(cafeG, -(cDoorOpenW * 0.5 + sidePierW * 0.5), 0, 0, sidePierW, WALL_H, 0.26, entranceMat.charcoalPortal);
   addBox(cafeG, (cDoorOpenW * 0.5 + sidePierW * 0.5), 0, 0, sidePierW, WALL_H, 0.26, entranceMat.charcoalPortal);
   addBox(cafeG, 0, cDoorTopY, 0, cDoorOpenW + 0.04, WALL_H - cDoorTopY, 0.26, entranceMat.charcoalPortal);
-  // Subtle architectural panel seam grooves on exterior black cladding
   for (const sy of [1.12, 2.24]) {
-    addBox(cafeG, -(cDoorOpenW * 0.5 + sidePierW * 0.5), sy, -0.134, sidePierW - 0.04, 0.018, 0.01, entranceMat.charcoalFascia, { cast: false });
-    addBox(cafeG, (cDoorOpenW * 0.5 + sidePierW * 0.5), sy, -0.134, sidePierW - 0.04, 0.018, 0.01, entranceMat.charcoalFascia, { cast: false });
+    addBox(cafeG, -(cDoorOpenW * 0.5 + sidePierW * 0.5), sy, 0.134, sidePierW - 0.04, 0.018, 0.01, entranceMat.charcoalFascia, { cast: false });
+    addBox(cafeG, (cDoorOpenW * 0.5 + sidePierW * 0.5), sy, 0.134, sidePierW - 0.04, 0.018, 0.01, entranceMat.charcoalFascia, { cast: false });
   }
 
-  // Cantilevered black overhang fascia box across the full Segafredo bay (y = 3.16..3.84, projecting outward)
-  const fasciaD = 0.72;
+  const fasciaD = 0.70;
   const fasciaH = 0.68;
-  addBox(cafeG, 0, WALL_H - fasciaH, -fasciaD * 0.5 + 0.08, cafeLen + 0.14, fasciaH, fasciaD, entranceMat.charcoalFascia);
-  // 4 steady warm circular downlights recessed into underside of the black overhang soffit
-  for (const dlX of [-2.15, -0.72, 0.72, 2.15]) {
+  addBox(cafeG, 0, WALL_H - fasciaH, fasciaD * 0.5 - 0.08, cafeLen + 0.12, fasciaH, fasciaD, entranceMat.charcoalFascia);
+  for (const dlX of [-2.35, -0.78, 0.78, 2.35]) {
     const soffitLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 12), entranceMat.soffitLed);
-    soffitLamp.position.set(dlX, WALL_H - fasciaH - 0.006, -fasciaD * 0.56);
+    soffitLamp.position.set(dlX, WALL_H - fasciaH - 0.006, fasciaD * 0.56);
     cafeG.add(soffitLamp);
   }
 
-  // Iconic centered white oval "Segafredo" + "ESPRESSO" medallion sign mounted on the black fascia front!
   const sgBadgeTex = makeSignTexture(320, 200, (g, w, h) => {
     g.clearRect(0, 0, w, h);
-    // Upper white/silver oval Segafredo plaque
     g.fillStyle = "#eceff3";
     g.strokeStyle = "#4d5560";
     g.lineWidth = 6;
     g.beginPath(); g.ellipse(w * 0.5, 72, 134, 58, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    // Signature red 'S' + dark italic 'egafredo'
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillStyle = "#c82522"; g.font = "italic 800 52px Georgia, serif";
     g.fillText("S", w * 0.21, 72);
     g.fillStyle = "#22262c"; g.font = "italic 700 40px Georgia, serif";
     g.fillText("egafredo", w * 0.57, 74);
-    // Lower white rounded-pill ESPRESSO badge
     g.fillStyle = "#eceff3";
     g.strokeStyle = "#5c6470";
     g.lineWidth = 4;
@@ -945,12 +1210,10 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     roughness: 0.26,
     metalness: 0.18,
   });
-  const sgBadge = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.88), sgBadgeMat);
-  sgBadge.position.set(0, WALL_H - fasciaH * 0.48, -fasciaD + 0.065);
-  sgBadge.rotation.y = Math.PI;
+  const sgBadge = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.92), sgBadgeMat);
+  sgBadge.position.set(0, WALL_H - fasciaH * 0.48, fasciaD - 0.065);
   cafeG.add(sgBadge);
 
-  // Crisp gold/warm-yellow facade lettering flanking the red awning (matching photo exactly!)
   const makeCafeTextTex = (label) => makeSignTexture(512, 80, (g, w, h) => {
     g.clearRect(0, 0, w, h);
     g.fillStyle = "#e3cb7d";
@@ -962,46 +1225,37 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   const rightWordTex = makeCafeTextTex("CAFFELATTE · MEZZOMEZZO");
   const leftWordMat = new THREE.MeshStandardMaterial({ map: leftWordTex, transparent: true, emissive: "#d8b85c", emissiveMap: leftWordTex, emissiveIntensity: 0.25, roughness: 0.35 });
   const rightWordMat = new THREE.MeshStandardMaterial({ map: rightWordTex, transparent: true, emissive: "#d8b85c", emissiveMap: rightWordTex, emissiveIntensity: 0.25, roughness: 0.35 });
-  // Viewer's LEFT = +X in cafeG; Viewer's RIGHT = -X in cafeG
-  const leftWordPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.31), leftWordMat);
-  leftWordPlane.position.set(1.92, 2.92, -0.142);
-  leftWordPlane.rotation.y = Math.PI;
+  const leftWordPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.32), leftWordMat);
+  leftWordPlane.position.set(-2.12, 2.92, 0.142);
   cafeG.add(leftWordPlane);
-  const rightWordPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.31), rightWordMat);
-  rightWordPlane.position.set(-1.92, 2.92, -0.142);
-  rightWordPlane.rotation.y = Math.PI;
+  const rightWordPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.32), rightWordMat);
+  rightWordPlane.position.set(2.12, 2.92, 0.142);
   cafeG.add(rightWordPlane);
 
-  // Sloped crimson-red fabric Segafredo awning projecting above the glass doorway
-  const awningW = cDoorOpenW + 0.22;
+  const awningW = cDoorOpenW + 0.24;
   const awningSlope = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.06, 0.86), entranceMat.awningRed);
-  awningSlope.position.set(0, 2.66, -0.46);
-  awningSlope.rotation.x = -0.34; // Outward (-Z) edge slopes downward cleanly
+  awningSlope.position.set(0, 2.66, 0.46);
+  awningSlope.rotation.x = 0.34;
   awningSlope.castShadow = true;
   cafeG.add(awningSlope);
-  // Crisp vertical red awning front valance flap + triangular side gussets
-  addBox(cafeG, 0, 2.38, -0.86, awningW, 0.16, 0.04, entranceMat.awningRed);
-  addBox(cafeG, -awningW * 0.5 + 0.02, 2.48, -0.46, 0.04, 0.26, 0.78, entranceMat.awningDarkRed);
-  addBox(cafeG, awningW * 0.5 - 0.02, 2.48, -0.46, 0.04, 0.26, 0.78, entranceMat.awningDarkRed);
+  addBox(cafeG, 0, 2.38, 0.86, awningW, 0.16, 0.04, entranceMat.awningRed);
+  addBox(cafeG, -awningW * 0.5 + 0.02, 2.48, 0.46, 0.04, 0.26, 0.78, entranceMat.awningDarkRed);
+  addBox(cafeG, awningW * 0.5 - 0.02, 2.48, 0.46, 0.04, 0.26, 0.78, entranceMat.awningDarkRed);
 
-  // Tall matte-black aluminum framed glass double doors + tall glass transom pane
   const cDoorH = 2.12;
   const cLeafW = (cDoorOpenW - 0.16) * 0.5;
   addBox(cafeG, -cDoorOpenW * 0.5 + 0.04, 0, 0, 0.08, cDoorTopY, 0.16, entranceMat.charcoalFascia);
   addBox(cafeG, cDoorOpenW * 0.5 - 0.04, 0, 0, 0.08, cDoorTopY, 0.16, entranceMat.charcoalFascia);
-  addBox(cafeG, 0, cDoorH, 0, cDoorOpenW, 0.08, 0.14, entranceMat.charcoalFascia); // Transom rail
-  // Upper glass transom pane (y = 2.20..2.66) + center mullion
+  addBox(cafeG, 0, cDoorH, 0, cDoorOpenW, 0.08, 0.14, entranceMat.charcoalFascia);
   addBox(cafeG, 0, cDoorH + 0.08, 0, cDoorOpenW - 0.14, cDoorTopY - cDoorH - 0.08, 0.03, cm.glassDark, { cast: false });
   addBox(cafeG, 0, cDoorH + 0.08, 0, 0.045, cDoorTopY - cDoorH - 0.08, 0.08, entranceMat.charcoalFascia, { cast: false });
-  // Twin black-framed glass entrance door leaves with vertical metal pull handles
   for (const dir of [-1, 1]) {
     const lx = dir * (cLeafW * 0.5 + 0.01);
-    addBox(cafeG, lx, 0.02, 0, cLeafW - 0.02, 0.16, 0.07, entranceMat.charcoalFascia); // Kickplate
-    addBox(cafeG, lx, cDoorH - 0.10, 0, cLeafW - 0.02, 0.10, 0.07, entranceMat.charcoalFascia); // Top rail
+    addBox(cafeG, lx, 0.02, 0, cLeafW - 0.02, 0.16, 0.07, entranceMat.charcoalFascia);
+    addBox(cafeG, lx, cDoorH - 0.10, 0, cLeafW - 0.02, 0.10, 0.07, entranceMat.charcoalFascia);
     addBox(cafeG, lx - cLeafW * 0.45, 0.02, 0, 0.065, cDoorH - 0.02, 0.07, entranceMat.charcoalFascia);
     addBox(cafeG, lx + cLeafW * 0.45, 0.02, 0, 0.065, cDoorH - 0.02, 0.07, entranceMat.charcoalFascia);
     addBox(cafeG, lx, 0.18, 0, cLeafW - 0.12, cDoorH - 0.28, 0.025, cm.glassDark, { cast: false });
-    // Exterior & interior brushed pull handles
     for (const hs of [-1, 1]) {
       const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.62, 8), entranceMat.chromeHandle);
       hBar.position.set(dir * 0.11, 1.06, hs * 0.07);
@@ -1009,18 +1263,15 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     }
   }
 
-  // Two matching Crimson-Red Segafredo Coffee Menu Boards flanking BOTH sides of the café doorway!
   const menuBoardTex = makeSignTexture(192, 448, (g, w, h) => {
     g.fillStyle = "#b5362e"; g.fillRect(0, 0, w, h);
     g.strokeStyle = "#d95b50"; g.lineWidth = 4; g.strokeRect(4, 4, w - 8, h - 8);
-    // White oval Segafredo icon at top
     g.fillStyle = "#f4f2ee";
     g.beginPath(); g.ellipse(w * 0.5, 34, 34, 18, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = "#b5362e"; g.font = "italic 700 14px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText("Segafredo", w * 0.5, 34);
     g.fillStyle = "#ffe5cc"; g.font = "600 13px sans-serif";
     g.fillText("Caffetteria Bar", w * 0.5, 66);
-    // Neat rows of cream espresso/latte cup illustrations & text lines
     for (let row = 0; row < 5; row++) {
       for (let col = 0; col < 3; col++) {
         const cxM = 28 + col * 52;
@@ -1035,306 +1286,663 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     }
     g.fillStyle = "#ffe0b2"; g.fillRect(18, 418, w - 36, 10);
   });
-  for (const mbX of [1.64, -1.64]) {
-    addBox(cafeG, mbX, 0.04, -0.175, 0.58, 1.54, 0.05, entranceMat.awningDarkRed);
-    addSignPlane(cafeG, 0.54, 1.48, menuBoardTex, mbX, 0.81, -0.205, Math.PI, false);
+  for (const mbX of [-1.82, 1.82]) {
+    addBox(cafeG, mbX, 0.04, 0.175, 0.60, 1.56, 0.05, entranceMat.awningDarkRed);
+    addSignPlane(cafeG, 0.56, 1.50, menuBoardTex, mbX, 0.82, 0.205, 0, false);
   }
 
-  // Dark threshold & light-grey stone entrance steps outside Segafredo doors
-  addBox(cafeG, 0, 0.015, -0.26, cDoorOpenW + 0.16, 0.02, 0.36, entranceMat.welcomeMat, { cast: false });
-  addBox(cafeG, 0, -0.09, -0.34, cafeLen - 0.16, 0.09, 0.44, entranceMat.graniteStep);
-  addBox(cafeG, 0, -0.18, -0.62, cafeLen + 0.12, 0.09, 0.44, entranceMat.graniteStep);
-  addBox(cafeG, 0, -0.28, -0.90, cafeLen + 0.40, 0.10, 0.44, entranceMat.graniteRiser);
-
+  addBox(cafeG, 0, 0.015, 0.26, cDoorOpenW + 0.16, 0.02, 0.36, entranceMat.welcomeMat, { cast: false });
+  addBox(cafeG, 0, -0.09, 0.34, cafeLen - 0.16, 0.09, 0.44, entranceMat.graniteStep);
+  addBox(cafeG, 0, -0.18, 0.62, cafeLen + 0.12, 0.09, 0.44, entranceMat.graniteStep);
+  addBox(cafeG, 0, -0.28, 0.90, cafeLen + 0.40, 0.10, 0.44, entranceMat.graniteRiser);
   root.add(cafeG);
 
-  // Extended coffee shop outer glass wall following the exact red-marked L-corner ([525, frontLineY] -> [522, 352])
-  addGlassWallSeg(root, px(525), pz(frontLineY), px(522), pz(352), WALL_H, cm.glassDark, cm.blackSteel);
-
-  // Dark café foyer floor strip cleanly linking the straightened Segafredo storefront to the 2-storey café interior
+  // Segafredo 2-storey interior hardwood floor covering the entire SW architectural wing
   root.add(makeFloorTintMesh(
-    [[422, frontLineY + 1], [524, frontLineY + 1], [523, 183], [422, 183]].map(([x, y]) => [px(x), pz(y)]),
-    "#362920",
-    0.03,
-    { roughness: 0.6 },
+    [[xW + 0.08, zN + 0.08], [swStepX - 0.04, zN + 0.08], [swStepX - 0.04, zSWWingE - 0.06], [xW + 0.08, zSWWingW - 0.06]],
+    "#3a2c22",
+    0.032,
+    { roughness: 0.55 },
   ));
-  // Colliders for the solid Segafredo cladding piers (leaving the doorway open for Walk Mode!)
-  for (const u of [0.16, 0.84]) {
-    colliders.push({
-      x: cafeX0 + (cafeX1 - cafeX0) * u,
-      z: cafeZ0 + (cafeZ1 - cafeZ0) * u,
-      hw: 0.90,
-      hd: 0.32,
-    });
+  // Lobby-side dark glass partition along x = -8.59 (leaving a 2.0m walkable doorway at z = -1.2..+0.8)
+  const sgH = WALL_H * 0.94;
+  addGlassWallSeg(root, swStepX, zN, swStepX, -1.2, sgH, cm.glassDark, cm.blackSteel);
+  addGlassWallSeg(root, swStepX, 0.8, swStepX, zSWWingE, sgH, cm.glassDark, cm.blackSteel);
+  addBox(root, swStepX, 2.58, -0.2, 0.12, sgH - 2.58, 2.0, entranceMat.charcoalPortal);
+  // Iconic oval white-and-red Segafredo ZANETTI + ESPRESSO emblem & white/red graphic accent panel matching lobby reference photo
+  const sgOvalTex = makeSignTexture(384, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "#f4f2ee";
+    g.strokeStyle = "#222428"; g.lineWidth = 8;
+    g.beginPath(); g.ellipse(w * 0.5, 96, 152, 72, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = "#c8232c"; g.font = "italic 800 54px Georgia, serif"; g.textAlign = "left"; g.textBaseline = "middle";
+    g.fillText("S", 76, 94);
+    g.fillStyle = "#18181b"; g.font = "italic 700 42px Georgia, serif";
+    g.fillText("egafredo", 112, 92);
+    g.fillStyle = "#2b2d32"; g.font = "600 16px sans-serif"; g.textAlign = "center";
+    g.fillText("ZANETTI", w * 0.56, 128);
+    // Lower ESPRESSO pill plaque
+    g.fillStyle = "#eceae6"; g.strokeStyle = "#222428"; g.lineWidth = 6;
+    g.beginPath(); g.roundRect(72, 182, w - 144, 52, 24); g.fill(); g.stroke();
+    g.fillStyle = "#1d1f24"; g.font = "700 28px Georgia, serif";
+    g.fillText("ESPRESSO", w * 0.5, 209);
+  });
+  addSignPlane(root, 1.56, 1.04, sgOvalTex, swStepX + 0.10, 2.74, -4.65, Math.PI * 0.5, true);
+  // White architectural graphic wall panel with bold red café lettering to the left of the Segafredo lobby glass doors
+  const sgArtTex = makeSignTexture(256, 320, (g, w, h) => {
+    g.fillStyle = "#f4f3ef"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#c6242a"; g.font = "700 58px sans-serif"; g.textAlign = "left";
+    g.fillText("ITALIAN", 18, 84);
+    g.fillText("CAFFÉ", 18, 154);
+    g.fillText("BAR", 18, 224);
+    g.strokeStyle = "#222428"; g.lineWidth = 5;
+    g.strokeRect(24, 248, 160, 44);
+  });
+  addBox(root, swStepX + 0.04, 0.02, 1.88, 0.08, 2.55, 2.05, new THREE.MeshStandardMaterial({ color: "#f4f3ef", roughness: 0.45 }), { cast: false });
+  addSignPlane(root, 1.98, 2.48, sgArtTex, swStepX + 0.095, 1.28, 1.88, Math.PI * 0.5, false);
+
+  // Segafredo Authentic Italian Coffee Shop Bar Counter (fluted dark walnut, slate stone top, espresso machine, pastry display, POS & back bar)
+  const sgCX = (xW + swStepX) * 0.5; // -11.89
+  const barWalnutMat = new THREE.MeshStandardMaterial({ color: "#3d281c", roughness: 0.62 });
+  const barSlatMat = new THREE.MeshStandardMaterial({ color: "#5c3d2a", roughness: 0.54 });
+  const barPlinthMat = new THREE.MeshStandardMaterial({ color: "#191b1f", roughness: 0.45, metalness: 0.25 });
+  const barStoneTopMat = new THREE.MeshStandardMaterial({ color: "#262528", roughness: 0.26, metalness: 0.14 });
+  const barBrassMat = new THREE.MeshStandardMaterial({ color: "#c99b4a", roughness: 0.32, metalness: 0.72 });
+  const barChromeMat = new THREE.MeshStandardMaterial({ color: "#d4d8de", roughness: 0.18, metalness: 0.88 });
+  const barRedAccent = new THREE.MeshStandardMaterial({ color: "#b52824", roughness: 0.32, metalness: 0.22 });
+  const barWarmLed = new THREE.MeshStandardMaterial({ color: "#ffdfa8", emissive: "#ffb85c", emissiveIntensity: 1.15, roughness: 0.3 });
+
+  // Helper: fluted espresso counter module (toe-kick + warm under-glow + walnut body + vertical slats + honed dark stone top)
+  const addCafeCounterSeg = (cxC, czC, wC, dC, slatFace = "south") => {
+    addBox(root, cxC, 0.03, czC, wC - 0.08, 0.10, dC - 0.08, barPlinthMat);
+    addBox(root, cxC, 0.13, czC, wC, 0.84, dC, barWalnutMat);
+    addBox(root, cxC, 0.97, czC, wC + 0.08, 0.07, dC + 0.08, barStoneTopMat);
+    if (slatFace === "south") {
+      const fZ = czC + dC * 0.5 + 0.012;
+      addBox(root, cxC, 0.11, fZ - 0.02, wC - 0.12, 0.024, 0.024, barWarmLed, { cast: false });
+      addBox(root, cxC, 0.94, fZ, wC, 0.024, 0.024, barBrassMat, { cast: false });
+      const count = Math.max(4, Math.floor(wC / 0.13));
+      for (let i = 0; i < count; i++) {
+        const sx = cxC - wC * 0.5 + ((i + 0.5) / count) * wC;
+        addBox(root, sx, 0.15, fZ, 0.055, 0.78, 0.024, barSlatMat, { cast: false });
+      }
+    } else if (slatFace === "east") {
+      const fX = cxC + wC * 0.5 + 0.012;
+      addBox(root, fX - 0.02, 0.11, czC, 0.024, 0.024, dC - 0.12, barWarmLed, { cast: false });
+      addBox(root, fX, 0.94, czC, 0.024, 0.024, dC, barBrassMat, { cast: false });
+      const count = Math.max(4, Math.floor(dC / 0.13));
+      for (let i = 0; i < count; i++) {
+        const sz = czC - dC * 0.5 + ((i + 0.5) / count) * dC;
+        addBox(root, fX, 0.15, sz, 0.024, 0.78, 0.055, barSlatMat, { cast: false });
+      }
+    }
+  };
+
+  // Back barista prep counter along z = -6.28 (leaves 0.76 m walkable staff entry gap on the East side)
+  addCafeCounterSeg(-13.82, -6.28, 2.38, 0.78, "none");
+  colliders.push({ x: -13.82, z: -6.28, hw: 1.22, hd: 0.44 });
+  // L-shaped front customer bar counter: South counter (z = -3.12) + East return pickup counter (x = -11.82)
+  addCafeCounterSeg(-13.22, -3.12, 3.64, 0.88, "south");
+  colliders.push({ x: -13.22, z: -3.12, hw: 1.86, hd: 0.48 });
+  addCafeCounterSeg(-11.82, -4.60, 0.88, 2.30, "east");
+  colliders.push({ x: -11.82, z: -4.60, hw: 0.48, hd: 1.20 });
+  // Raised dark-walnut order/pickup ledge along East return & South-East corner
+  addBox(root, -11.50, 1.04, -4.60, 0.24, 0.12, 2.26, barSlatMat);
+  addBox(root, -11.50, 1.16, -4.60, 0.30, 0.04, 2.32, barStoneTopMat);
+
+  // Commercial 2-group Italian Espresso Machine + Grinder + Stacked Cups on back prep counter
+  addBox(root, -13.75, 1.04, -6.30, 0.86, 0.44, 0.48, barChromeMat);
+  addBox(root, -13.75, 1.14, -6.08, 0.88, 0.28, 0.06, barRedAccent);
+  addBox(root, -13.75, 1.04, -6.01, 0.78, 0.06, 0.14, barPlinthMat, { cast: false }); // drip tray
+  for (const gx of [-13.94, -13.56]) {
+    addBox(root, gx, 1.24, -6.02, 0.09, 0.08, 0.08, barChromeMat, { cast: false }); // group heads
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.024, 0.06, 10), new THREE.MeshStandardMaterial({ color: "#f6f4ef", roughness: 0.25 }));
+    cup.position.set(gx, 1.51, -6.32);
+    root.add(cup);
   }
+  // Coffee bean grinder with dark-roast hopper
+  addBox(root, -14.48, 1.04, -6.26, 0.22, 0.34, 0.28, barPlinthMat);
+  const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.04, 0.24, 12), new THREE.MeshStandardMaterial({ color: "#2b1c12", roughness: 0.35, transparent: true, opacity: 0.88 }));
+  hopper.position.set(-14.48, 1.50, -6.26);
+  root.add(hopper);
+
+  // Illuminated Glass Pastry & Bakery Display Showcase on South front counter
+  const caseX = -13.92;
+  const caseZ = -3.10;
+  addBox(root, caseX, 1.04, caseZ, 1.52, 0.04, 0.62, barPlinthMat, { cast: false });
+  addBox(root, caseX, 1.08, caseZ, 1.48, 0.50, 0.58, cm.glass, { cast: false });
+  addBox(root, caseX, 1.58, caseZ, 1.52, 0.03, 0.62, barPlinthMat, { cast: false });
+  addBox(root, caseX, 1.555, caseZ, 1.42, 0.018, 0.04, barWarmLed, { cast: false });
+  addBox(root, caseX, 1.32, caseZ, 1.44, 0.016, 0.50, cm.glass, { cast: false }); // mid glass shelf
+  const pastryColors = ["#d49448", "#c8863c", "#6b3e26", "#e6c387", "#b5483a"];
+  for (let p = 0; p < 5; p++) {
+    const pxP = caseX - 0.52 + p * 0.26;
+    const pMat = new THREE.MeshStandardMaterial({ color: pastryColors[p], roughness: 0.72 });
+    addBox(root, pxP, 1.09, caseZ + 0.04, 0.14, 0.07, 0.14, pMat, { cast: false });
+    addBox(root, pxP, 1.34, caseZ - 0.02, 0.12, 0.08, 0.12, pMat, { cast: false });
+  }
+
+  // Sleek POS Touchscreen Terminal + Takeaway Cup Stack on South-East corner of counter
+  addBox(root, -12.42, 1.04, -3.12, 0.22, 0.03, 0.20, barPlinthMat, { cast: false });
+  addBox(root, -12.42, 1.07, -3.14, 0.06, 0.22, 0.06, barPlinthMat, { cast: false });
+  const posScr = addBox(root, -12.42, 1.24, -3.10, 0.34, 0.24, 0.035, barPlinthMat, { cast: false });
+  posScr.rotation.x = -0.28;
+  for (let c = 0; c < 3; c++) {
+    const tCup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.032, 0.18, 10), new THREE.MeshStandardMaterial({ color: c === 1 ? "#b52824" : "#f2ece2", roughness: 0.5 }));
+    tCup.position.set(-11.92, 1.13, -3.16 + c * 0.11);
+    root.add(tCup);
+  }
+
+  // Floating Walnut Back-Bar Wall Shelves + Chalkboard Coffee Menu on West wall behind counter
+  const cafeMenuTex = makeSignTexture(256, 160, (g, w, h) => {
+    g.fillStyle = "#1c1c1e"; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#8c623d"; g.lineWidth = 6; g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = "#f2e7d3"; g.font = "700 22px sans-serif"; g.textAlign = "center";
+    g.fillText("ESPRESSO BAR", w * 0.5, 34);
+    g.fillStyle = "#d9a640"; g.fillRect(36, 48, w - 72, 2);
+    g.fillStyle = "#e6dfd3"; g.font = "500 14px sans-serif"; g.textAlign = "left";
+    ["Espresso", "Americano", "Cappuccino", "Caffe Latte"].forEach((item, idx) => {
+      g.fillText(item, 24, 76 + idx * 22);
+      g.fillText("••••", w - 62, 76 + idx * 22);
+    });
+  });
+  addSignPlane(root, 1.48, 0.92, cafeMenuTex, xW + 0.14, 2.08, -4.65, Math.PI * 0.5, false);
+  addBox(root, xW + 0.24, 1.42, -4.65, 0.24, 0.04, 1.80, barSlatMat, { cast: false });
+
+  // Relocated staircase up to rear mezzanine in North-East corner along East café glass (10 steps climbing North from z = -8.8 to -12.76)
+  const mezzY = 1.92;
+  const stairMat = new THREE.MeshStandardMaterial({ color: "#6a4a34", roughness: 0.65 });
+  for (let s = 0; s < 10; s++) {
+    addBox(root, swStepX - 0.56, 0.04 + s * (mezzY / 10), -8.80 - s * 0.44, 0.86, 0.14, 0.42, stairMat);
+  }
+  // Mezzanine slab over rear North half trimmed cleanly around NE stairwell cutout (full landing at z = -14.55..-13.00)
+  const mezzMat = new THREE.MeshStandardMaterial({ color: "#4a3628", roughness: 0.6 });
+  const mainDeckW = (swStepX - 1.05) - (xW + 0.12);
+  const mainDeckCX = (xW + 0.12 + swStepX - 1.05) * 0.5;
+  addBox(root, mainDeckCX, mezzY - 0.14, -10.91, mainDeckW, 0.14, 4.18, mezzMat);
+  addBox(root, sgCX, mezzY - 0.14, -13.78, swStepX - xW - 0.24, 0.14, 1.56, mezzMat);
+  // Glass balustrades along mezzanine South edge and West edge of NE stairwell
+  addGlassWallSeg(root, xW + 0.18, -8.82, swStepX - 1.05, -8.82, 0.78, cm.glass, cm.blackSteel, { y0: mezzY, mullions: true });
+  addGlassWallSeg(root, swStepX - 1.05, -8.82, swStepX - 1.05, -13.00, 0.78, cm.glass, cm.blackSteel, { y0: mezzY, mullions: true });
+
+  // Reusable Coffee Shop Furniture: Black Tufted Leather Sofas ("har buidan") & Square/Rectangular Café Tables ("dorvoljin shiree")
+  const sofaBlackMat = new THREE.MeshStandardMaterial({ color: "#1c1f24", roughness: 0.56, metalness: 0.06 });
+  const sofaSeamMat = new THREE.MeshStandardMaterial({ color: "#2a2e36", roughness: 0.62 });
+  const sqTopMat = new THREE.MeshStandardMaterial({ color: "#6c4b34", roughness: 0.44 });
+  const sqBaseMat = new THREE.MeshStandardMaterial({ color: "#1c1e22", roughness: 0.36, metalness: 0.55 });
+  const addBlackCafeSofa = (bx, bz, len, rotY = 0, y0 = 0.02) => {
+    const g = new THREE.Group();
+    g.position.set(bx, y0, bz);
+    g.rotation.y = rotY;
+    // Proper dining/café booth height: 0.18 m steel legs, 0.48 m seat cushion top, 1.06 m high tufted backrest
+    for (const sx of [-len * 0.44, len * 0.44]) {
+      for (const sz of [-0.22, 0.22]) {
+        addBox(g, sx, 0, sz, 0.048, 0.18, 0.048, sqBaseMat, { cast: false });
+      }
+    }
+    // Deep upholstered black seat frame + plush elevated seat cushion (top at 0.48 m)
+    addBox(g, 0, 0.18, 0.02, len, 0.16, 0.62, sofaBlackMat);
+    addBox(g, 0, 0.34, 0.04, len - 0.04, 0.14, 0.58, sofaBlackMat);
+    // Tall supportive channel-tufted backrest rising to 1.06 m
+    addBox(g, 0, 0.32, -0.23, len, 0.74, 0.16, sofaBlackMat);
+    const segs = Math.max(2, Math.round(len / 0.65));
+    for (let i = 1; i < segs; i++) {
+      const tx = -len * 0.5 + (i / segs) * len;
+      addBox(g, tx, 0.42, -0.145, 0.02, 0.60, 0.02, sofaSeamMat, { cast: false });
+    }
+    // Upholstered side armrests at 0.68 m
+    addBox(g, -len * 0.5 + 0.06, 0.30, 0.02, 0.12, 0.38, 0.62, sofaBlackMat);
+    addBox(g, len * 0.5 - 0.06, 0.30, 0.02, 0.12, 0.38, 0.62, sofaBlackMat);
+    root.add(g);
+    return g;
+  };
+  const addSquareCafeTable = (tx, tz, size = 0.78, rotY = 0, y0 = 0.02) => {
+    const g = new THREE.Group();
+    g.position.set(tx, y0, tz);
+    g.rotation.y = rotY;
+    // Heavy square steel base plate + central square pedestal leg
+    addBox(g, 0, 0, 0, Math.min(size, 0.44), 0.03, Math.min(size, 0.44), sqBaseMat, { cast: false });
+    addBox(g, 0, 0.03, 0, 0.08, 0.69, 0.08, sqBaseMat);
+    // Crisp square walnut tabletop with slim dark edge trim (0.77 m height matching 0.48 m seat)
+    addBox(g, 0, 0.70, 0, size - 0.03, 0.025, size - 0.03, sqBaseMat, { cast: false });
+    addBox(g, 0, 0.725, 0, size, 0.045, size, sqTopMat);
+    // Tiny porcelain coffee cup accent on tabletop
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.025, 0.055, 10), new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.25 }));
+    cup.position.set(size * 0.16, 0.795, -size * 0.12);
+    g.add(cup);
+    root.add(g);
+    return g;
+  };
+  const addCafeBalconyStool = (sx, sz, rotY = 0, y0 = 0.02) => {
+    const g = new THREE.Group();
+    g.position.set(sx, y0, sz);
+    g.rotation.y = rotY;
+    // Sleek black metal 4-leg high café stool with footrest + upholstered black seat (0.72 m) & low backrest (0.98 m)
+    for (const lx of [-0.16, 0.16]) {
+      for (const lz of [-0.16, 0.16]) {
+        addBox(g, lx, 0, lz, 0.028, 0.68, 0.028, sqBaseMat, { cast: false });
+      }
+    }
+    addBox(g, 0, 0.24, 0, 0.34, 0.02, 0.34, sqBaseMat, { cast: false });
+    addBox(g, 0, 0.66, 0, 0.40, 0.08, 0.40, sofaBlackMat);
+    addBox(g, 0, 0.74, -0.17, 0.40, 0.24, 0.07, sofaBlackMat);
+    root.add(g);
+    return g;
+  };
+
+  // Mezzanine Seating (elevated café booth height, open non-facing arrangement overlooking the lobby):
+  // 1) North wall elevated black sofa banquette + 2 square tables (facing South)
+  addBlackCafeSofa(-13.35, -14.08, 2.75, 0, mezzY + 0.02);
+  addSquareCafeTable(-14.02, -13.12, 0.78, 0, mezzY + 0.02);
+  addSquareCafeTable(-12.68, -13.12, 0.78, 0, mezzY + 0.02);
+  // 2) East stairwell railing elevated black sofa banquette + 2 square tables (facing West)
+  addBlackCafeSofa(-10.10, -11.20, 2.24, -Math.PI * 0.5, mezzY + 0.02);
+  addSquareCafeTable(-10.96, -11.75, 0.74, 0, mezzY + 0.02);
+  addSquareCafeTable(-10.96, -10.65, 0.74, 0, mezzY + 0.02);
+  // 3) South glass balcony coffee bar counter (1.02 m high) + 3 tall black stools facing OUTWARD South over the café & lobby
+  addBox(root, -13.15, mezzY + 0.02, -9.04, 3.15, 0.98, 0.05, sqBaseMat, { cast: false });
+  addBox(root, -13.15, mezzY + 1.00, -9.04, 3.20, 0.055, 0.42, sqTopMat);
+  for (const bxS of [-14.15, -13.15, -12.15]) {
+    addCafeBalconyStool(bxS, -9.52, 0, mezzY + 0.02);
+  }
+
+  // Ground-floor café seating (elevated black sofas + square tables, single-sided non-crowded layout)
+  // 1) South-East glass corner booth
+  addBlackCafeSofa(-9.12, 1.35, 1.48, -Math.PI * 0.5, 0.02);
+  addSquareCafeTable(-9.98, 1.35, 0.76, 0, 0.02);
+  // 2) Mid-East glass bay booth (black sofa along SEGAFREDO lobby glass + 2 square tables)
+  addBlackCafeSofa(-9.08, -4.25, 1.92, -Math.PI * 0.5, 0.02);
+  addSquareCafeTable(-9.96, -4.72, 0.72, 0, 0.02);
+  addSquareCafeTable(-9.96, -3.78, 0.72, 0, 0.02);
+  colliders.push({ x: swStepX, z: -8.0, hw: 0.14, hd: 6.6 });
   interactives.push({
     floor: 1,
-    x: (cafeX0 + cafeX1) * 0.5,
-    z: (cafeZ0 + cafeZ1) * 0.5 + 0.6,
+    x: cafeMidX,
+    z: cafeMidZ - 1.1,
     label: "Visit Segafredo Espresso",
     message: "Segafredo Espresso · Ground-floor Italian coffee bar with direct street entrance.",
     soundKind: "steam",
   });
 
-  // Rear glass wall (hidden in cutaway orbit when viewing from rear, shown in Walk Mode)
-  addGlassWallSeg(frontGroup, px(214), pz(355), px(522), pz(352), WALL_H, cm.glass, cm.blackSteel);
-  addWallSeg(root, px(135), pz(355), px(214), pz(355), 0.34, 0.24, cm.wallCream, { colliders });
-
-  // West wall: black fluted CENTRAL PARK sign panel (y 228..300) + vertical BUSINESS strip (y 306..313)
-  const cpTex = makeSignTexture(512, 256, (g, w, h) => {
-    g.fillStyle = "#15161a";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(255,255,255,0.08)";
-    for (let x = 0; x < w; x += 14) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-    g.fillStyle = "#f2f6ff";
-    g.font = "700 44px sans-serif";
-    g.textAlign = "center";
-    g.fillText("CENTRAL", w * 0.5, 112);
-    g.fillText("PARK", w * 0.5, 166);
-    g.fillStyle = "#d9a640";
-    g.fillRect(w * 0.22, 186, w * 0.56, 5);
+  // ── C. STACKED TWIN RECESSED GLASS ELEVATORS (Exact TOWER_ARCH core: x = 4.71..9.81, doors at z = -10.67) ──
+  addWallSeg(root, A.elevShaftX0, zN, A.elevShaftX0, A.elevDoorZ, WALL_H, 0.24, cm.wallCream, { colliders });
+  addWallSeg(root, A.elevShaftX0, A.elevDoorZ, A.liftBX - A.liftDoorW * 0.5, A.elevDoorZ, WALL_H, 0.24, cm.wallCream);
+  addWallSeg(root, A.liftBX + A.liftDoorW * 0.5, A.elevDoorZ, A.liftAX - A.liftDoorW * 0.5, A.elevDoorZ, WALL_H, 0.24, cm.wallCream);
+  addWallSeg(root, A.liftAX + A.liftDoorW * 0.5, A.elevDoorZ, A.elevShaftX1, A.elevDoorZ, WALL_H, 0.24, cm.wallCream);
+  add3DElevatorDoor(root, A.liftBX, A.elevDoorZ, A.liftDoorW - 0.16, 0, "LIFT B", cm, {
+    openFrac: 0,
+    glassDoors: true,
+    shaftD: 0.28,
   });
-  addBox(root, px(135) + 0.18, 0.08, pz(264), 0.14, 3.15, (300 - 228) * S, new THREE.MeshStandardMaterial({ color: "#15161a", roughness: 0.55 }));
-  addSignPlane(root, (300 - 228) * S - 0.18, 2.0, cpTex, px(135) + 0.27, 1.9, pz(264), Math.PI * 0.5, true);
-
-  const bizTex = makeSignTexture(128, 384, (g, w, h) => {
-    g.fillStyle = "#f2f2f2";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#202226";
-    g.font = "700 22px sans-serif";
-    g.textAlign = "center";
-    "BUSINESS".split("").forEach((ch, i) => g.fillText(ch, w * 0.5, 48 + i * 40));
+  add3DElevatorDoor(root, A.liftAX, A.elevDoorZ, A.liftDoorW - 0.16, 0, "LIFT A", cm, {
+    openFrac: 0.42,
+    glassDoors: true,
+    shaftD: 0.28,
   });
-  addSignPlane(root, 0.44, 2.25, bizTex, px(135) + 0.17, 1.78, pz(309.5), Math.PI * 0.5);
+  // Gold call plate + glowing buttons centered between Lift B & Lift A facing South (+Z)
+  addBox(root, liftMidX, 0.98, A.elevDoorZ + 0.14, 0.20, 0.44, 0.08, cm.gold);
+  addBox(root, liftMidX, 1.24, A.elevDoorZ + 0.185, 0.055, 0.055, 0.025, new THREE.MeshStandardMaterial({ color: "#8ff1ff", emissive: "#39e3ff", emissiveIntensity: 1.5 }));
+  addBox(root, liftMidX, 1.12, A.elevDoorZ + 0.185, 0.055, 0.055, 0.025, new THREE.MeshStandardMaterial({ color: "#ffe5a3", emissive: "#d9a640", emissiveIntensity: 1.2 }));
+  colliders.push({ x: liftMidX, z: A.elevDoorZ - 0.4, hw: 2.55, hd: 0.55 });
 
-  // Top wall (135,95 -> 240,86): SMART STORE blue sign (x 150..215) & Building Directory (x 221..239)
-  const topWallY = (x) => 95 - (x - 135) * 0.0857;
-  const topWallAng = -Math.atan2(86 - 95, 240 - 135);
-  const smartTex = makeSignTexture(384, 96, (g, w, h) => {
-    g.fillStyle = "#1f4fd0";
+  // ── D. FAR-CORNER CENTRAL PARK WALL + SHIFTED RECEPTION AREA + CONTINUOUS SMART STORE GLASS PARTITION ──
+  // Straight architectural lobby line at x = A.stairX0 (9.81):
+  //   z = -10.67..-7.68 : far corner beside Lift A (CENTRAL PARK slatted wall, BUSINESS strip, dark glass door)
+  //   z = -7.68..-3.30  : light-veined marble solid wall behind the Reception desk
+  //   z = -3.30..+10.50 : continuous Smart Store Montblanc-style glass partition wall right up to the Reception wall
+  const eastLineX = A.stairX0; // 9.81
+  const recWallEndZ = -3.30;
+  const smartWallX = eastLineX;
+  const smartWallZ0 = recWallEndZ;
+  const smartWallZ1 = 10.50;
+
+  // Extend the NE staircase West wall straight South behind the Reception desk to z = -3.30, and close back-office to East exterior wall
+  addWallSeg(root, eastLineX, neZ, eastLineX, recWallEndZ, WALL_H, 0.24, cm.wallCream, { colliders });
+  addWallSeg(root, eastLineX, recWallEndZ, xE, recWallEndZ, WALL_H, 0.22, cm.wallCream, { colliders });
+
+  // Local group aligned along x = eastLineX (rotation.y = -PI/2 -> local +X = world +Z, local +Z = world -X into lobby)
+  const recGroup = new THREE.Group();
+  recGroup.position.set(eastLineX, 0, 0);
+  recGroup.rotation.y = -Math.PI * 0.5;
+  root.add(recGroup);
+  const recToWorld = (lx, lz) => [eastLineX - lz, lx];
+
+  // Subtle light-veined marble wall cladding on the lobby face behind the Reception desk (matching reference photo)
+  const recWallMarbleMat = new THREE.MeshStandardMaterial({ map: marbleTex, color: "#f3f1ec", roughness: 0.34, metalness: 0.04 });
+  addBox(recGroup, (-7.68 + recWallEndZ) * 0.5, 0.02, 0.13, recWallEndZ - (-7.68), WALL_H - 0.02, 0.025, recWallMarbleMat, { cast: false });
+
+  const cpTex = makeSignTexture(256, 512, (g, w, h) => {
+    g.fillStyle = "#121720";
     g.fillRect(0, 0, w, h);
-    g.fillStyle = "#ffffff";
-    g.beginPath(); g.arc(48, h * 0.5, 28, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#1f4fd0";
-    g.font = "800 34px sans-serif";
+    g.fillStyle = "#1b2331";
+    for (let x = 8; x < w; x += 18) g.fillRect(x, 0, 9, h);
+    // Vertical backlit CENTRAL PARK letters running bottom-to-top matching reference photo
+    g.save();
+    g.translate(w * 0.42, h * 0.52);
+    g.rotate(-Math.PI * 0.5);
+    g.fillStyle = "#eef6ff";
+    g.font = "800 44px sans-serif";
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("S", 48, h * 0.5 + 2);
-    g.fillStyle = "#ffffff";
-    g.font = "700 30px sans-serif";
-    g.textAlign = "left";
-    g.fillText("SMART STORE", 92, h * 0.5 + 2);
+    g.fillText("CENTRAL PARK", 0, 0);
+    g.fillStyle = "rgba(180,196,216,0.45)";
+    g.font = "600 18px sans-serif";
+    g.fillText("OFFICE CENTER", 0, 34);
+    g.restore();
   });
-  addSignPlane(root, (215 - 150) * S, 0.96, smartTex, px(182.5), 2.38, pz(topWallY(182.5)) + 0.18, topWallAng, true);
-
-  const dirTex = makeSignTexture(192, 320, (g, w, h) => {
-    g.fillStyle = "#0e1117";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#b8bcc4";
-    g.lineWidth = 5;
-    g.strokeRect(4, 4, w - 8, h - 8);
-    g.fillStyle = "#eef4ff";
-    g.font = "700 18px sans-serif";
-    g.textAlign = "center";
-    g.fillText("CENTRAL PARK", w * 0.5, 34);
-    for (let f = 17; f >= 9; f--) {
-      const y = 64 + (17 - f) * 26;
-      const hi = f === 13 || f === 14;
-      g.fillStyle = hi ? "#7fe4ff" : "#ffffff";
-      g.font = hi ? "700 14px monospace" : "500 13px monospace";
-      g.textAlign = "left";
-      g.fillText(`${String(f).padStart(2, " ")}F  ${f === 14 ? "TECHPACK" : f === 13 ? "SOFTWARE" : "OFFICE"}`, 20, y);
-    }
-  });
-  addSignPlane(root, (239 - 221) * S, 2.2, dirTex, px(230), 1.68, pz(topWallY(230)) + 0.18, topWallAng, true);
-
-  // Reception desk against West wall ([148,156,172,222]) + 3 staff behind it ([[141,172],[141,189],[141,206]])
-  const rx = px((148 + 172) * 0.5);
-  const rz = pz((156 + 222) * 0.5);
-  const rW = (172 - 148) * S;
-  const rD = (222 - 156) * S;
-  const deskMat = new THREE.MeshStandardMaterial({ color: "#f3ead2", roughness: 0.45 });
-  const deskTopMat = new THREE.MeshStandardMaterial({ color: "#b9b2a8", roughness: 0.35 });
-  addBox(root, rx, 0.02, rz, rW, 0.96, rD, deskMat);
-  addBox(root, rx, 0.98, rz, rW + 0.12, 0.1, rD + 0.12, deskTopMat);
-  addBox(root, rx + rW * 0.5 + 0.02, 0.12, rz, 0.05, 0.12, rD + 0.04, cm.gold);
-  const recTex = makeSignTexture(256, 64, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    g.fillStyle = "#8a6a30";
+  // Far corner right beside Lift A: dark vertically-slatted CENTRAL PARK panel + white BUSINESS strip + dark glass entrance door
+  addBox(recGroup, -9.85, 0.02, 0.16, 1.50, WALL_H - 0.02, 0.12, new THREE.MeshStandardMaterial({ color: "#121720", roughness: 0.48 }));
+  addSignPlane(recGroup, 1.42, 2.92, cpTex, -9.85, 1.62, 0.23, 0, true);
+  const bizTex = makeSignTexture(96, 384, (g, w, h) => {
+    g.fillStyle = "#f2f1ed"; g.fillRect(0, 0, w, h);
+    g.save();
+    g.translate(w * 0.5, h * 0.5);
+    g.rotate(-Math.PI * 0.5);
+    g.fillStyle = "#1e2128";
     g.font = "700 34px sans-serif";
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("RECEPTION", w * 0.5, h * 0.5);
+    g.fillText("BUSINESS", 0, 0);
+    g.restore();
   });
-  addSignPlane(root, 2.35, 0.44, recTex, rx + rW * 0.5 + 0.06, 0.58, rz, Math.PI * 0.5);
-  colliders.push({ x: rx, z: rz, hw: rW * 0.5 + 0.1, hd: rD * 0.5 + 0.1 });
+  addSignPlane(recGroup, 0.36, 2.38, bizTex, -8.90, 1.88, 0.15, 0);
+  addBox(recGroup, -8.15, 0.02, 0.14, 0.94, 2.30, 0.09, entranceMat.charcoalPortal);
+  addBox(recGroup, -8.15, 0.10, 0.16, 0.80, 2.14, 0.04, cm.glassDark, { cast: false });
 
-  addPerson(root, px(141), pz(172), "#3a7bd5", Math.PI * 0.5);
-  addPerson(root, px(141), pz(189), "#2a2e38", Math.PI * 0.5);
-  addPerson(root, px(141), pz(206), "#3a7bd5", Math.PI * 0.5);
+  // Sculptural Cream Reception Desk shifted back beside the entrance door, finishing cleanly at the Smart Store glass wall transition
+  const recCenterLX = -5.50;
+  const rW = 3.90;
+  const rD = 1.06;
+  const recDeskLZ = 1.44;
+  const deskMat = new THREE.MeshStandardMaterial({ color: "#ece6d8", roughness: 0.38 });
+  const deskTopMat = new THREE.MeshStandardMaterial({ color: "#a5a39e", roughness: 0.34, metalness: 0.08 });
+  const bronzeAccentMat = new THREE.MeshStandardMaterial({ color: "#6c573c", roughness: 0.32, metalness: 0.65 });
+  addBox(recGroup, recCenterLX, 0.02, recDeskLZ, rW, 0.96, rD, deskMat);
+  addBox(recGroup, recCenterLX, 0.98, recDeskLZ, rW + 0.10, 0.09, rD + 0.10, deskTopMat);
+  // Signature diagonal bronze V-channel accent across front fascia matching reference photo
+  const diagL = addBox(recGroup, recCenterLX - 0.94, 0.24, recDeskLZ + rD * 0.5 + 0.015, 1.92, 0.045, 0.03, bronzeAccentMat, { cast: false });
+  diagL.rotation.z = -0.14;
+  const diagR = addBox(recGroup, recCenterLX + 0.94, 0.24, recDeskLZ + rD * 0.5 + 0.015, 1.92, 0.045, 0.03, bronzeAccentMat, { cast: false });
+  diagR.rotation.z = 0.14;
+  const recTex = makeSignTexture(384, 72, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = "#6e5c42"; g.lineWidth = 4;
+    g.beginPath(); g.arc(46, h * 0.5, 20, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = "#6e5c42"; g.font = "800 24px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("i", 46, h * 0.5 + 1);
+    g.font = "700 34px sans-serif"; g.textAlign = "left";
+    g.fillText("RECEPTION", 80, h * 0.5 + 2);
+  });
+  addSignPlane(recGroup, 2.25, 0.42, recTex, recCenterLX - 0.52, 0.68, recDeskLZ + rD * 0.5 + 0.03, 0);
+  colliders.push({ x: eastLineX - recDeskLZ, z: recCenterLX, hw: rD * 0.5 + 0.1, hd: rW * 0.5 + 0.1 });
+
+  // 3 receptionists behind the desk positioned to match the reference photo (blue top near door, two dark tops to the right)
+  addPerson(recGroup, -6.55, recDeskLZ - 0.80, "#2a64b8", 0);
+  addPerson(recGroup, -5.75, recDeskLZ - 0.80, "#1f2228", 0);
+  addPerson(recGroup, -4.25, recDeskLZ - 0.80, "#24272d", 0);
+  const [recIntX, recIntZ] = recToWorld(recCenterLX, recDeskLZ + 1.35);
   interactives.push({
-    floor: 1, x: px(190), z: pz(189),
+    floor: 1, x: recIntX, z: recIntZ,
     label: "Check in at Reception",
-    message: "Central Park Lobby · Reception welcomes you to Floors 1, 2, 13 & 14.",
+    message: "Central Park Office Center · Reception welcomes you to Floors 1, 2, 13 & 14.",
     soundKind: "chime",
   });
 
-  // Two recessed glass elevators side by side along the South wall at bottom-left (A: 145..168, B: 178..201, y: 355)
-  const elevWallZ = pz(355);
-  add3DElevatorDoor(root, px((145 + 168) * 0.5), elevWallZ, (168 - 145) * S, Math.PI, "LIFT A", cm, {
-    openFrac: 0.42,
-    glassDoors: true,
-    shaftD: 0.24,
+  // ── E. ANGLED SILVER & NAVY DIRECTORY MONOLITH + CONTINUOUS SMART STORE GLASS PAVILION (MONTBLANC DESIGN) ──
+  // Iconic slanted-top standing Central Park Office Center Directory Totem (17F -> 9F) along carpet runner beside curved glass
+  const dirMonolithTex = makeSignTexture(256, 448, (g, w, h) => {
+    // Brushed silver body + deep navy angled tenant inset matching reference photo
+    g.fillStyle = "#b7bcc2"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#16263b";
+    g.beginPath(); g.moveTo(16, 86); g.lineTo(w - 16, 120); g.lineTo(w - 16, h - 22); g.lineTo(16, h - 54); g.closePath(); g.fill();
+    g.fillStyle = "#ffffff"; g.font = "700 20px sans-serif"; g.textAlign = "center";
+    g.fillText("CENTRAL PARK", w * 0.5, 42);
+    g.font = "500 11px sans-serif"; g.fillStyle = "#eef2f7";
+    g.fillText("OFFICE CENTER", w * 0.5, 62);
+    const floors = [
+      ["17", "CEO Restaurant"],
+      ["16", "CEO Coffee Lounge"],
+      ["15", "Bishrelt International LLC"],
+      ["14", "TechPack Group"],
+      ["13", "TechPack Group · SLR"],
+      ["12", "MCS Academy"],
+      ["11", "Mazars LLC"],
+      ["10", "Khan Gallery"],
+      ["9", "Sandvik Mongolia LLC"],
+    ];
+    floors.forEach(([num, name], idx) => {
+      const y = 136 + idx * 32;
+      const hi = num === "14" || num === "13";
+      g.fillStyle = hi ? "#93e8ff" : "#edf2f8";
+      g.font = hi ? "700 11px sans-serif" : "500 10px sans-serif";
+      g.textAlign = "left";
+      g.fillText(name, 26, y);
+      g.fillStyle = "#ffffff";
+      g.font = "800 21px sans-serif";
+      g.textAlign = "right";
+      g.fillText(num, w - 24, y + 3);
+    });
   });
-  add3DElevatorDoor(root, px((178 + 201) * 0.5), elevWallZ, (201 - 178) * S, Math.PI, "LIFT B", cm, {
-    openFrac: 0,
-    glassDoors: true,
-    shaftD: 0.24,
+  // Angled standing directory monolith positioned beside curved Montblanc glass corner facing South/East toward carpet
+  const dirX = 3.45;
+  const dirZ = -7.95;
+  const dirGeo = new THREE.BoxGeometry(1.18, 2.48, 0.16);
+  const dirBody = new THREE.Mesh(dirGeo, new THREE.MeshStandardMaterial({ color: "#b6bcc4", roughness: 0.28, metalness: 0.62 }));
+  dirBody.position.set(dirX, 1.26, dirZ);
+  dirBody.castShadow = true;
+  root.add(dirBody);
+  addSignPlane(root, 1.12, 2.38, dirMonolithTex, dirX, 1.28, dirZ + 0.088, 0, true);
+  colliders.push({ x: dirX, z: dirZ, hw: 0.65, hd: 0.18 });
+
+  // Smart Store Pavilion enclosed with Montblanc-style black-framed clear glass walls extending continuously from the Reception wall (z = -3.30) to the Main Entrance
+  const mbH = WALL_H * 0.82;
+  const mbSteelHeaderMat = new THREE.MeshStandardMaterial({ color: "#8c9198", roughness: 0.24, metalness: 0.82 });
+  const ssH = mbH;
+  // South-West glass endpoint meeting the Main Entrance East pier cleanly
+  const ssEntX = doorMidX + cosF * (doorW * 0.5 + 0.20) - frontInfo.nx * 0.24;
+  const ssEntZ = doorMidZ - sinF * (doorW * 0.5 + 0.20) - frontInfo.nz * 0.24;
+  // Smooth curved corner fillet at (smartWallX, smartWallZ1) transitioning from West storefront to South-West angled glass
+  const ssRad = 0.85;
+  const ssVecBx = ssEntX - smartWallX;
+  const ssVecBz = ssEntZ - smartWallZ1;
+  const ssLenB = Math.hypot(ssVecBx, ssVecBz);
+  const ssUBx = ssVecBx / ssLenB;
+  const ssUBz = ssVecBz / ssLenB;
+  const ssHalfAng = Math.acos(Math.max(-1, Math.min(1, -ssUBz))) * 0.5;
+  const ssTanDist = ssRad / Math.tan(ssHalfAng);
+  const ssT1X = smartWallX;
+  const ssT1Z = smartWallZ1 - ssTanDist;
+  const ssT2X = smartWallX + ssUBx * ssTanDist;
+  const ssT2Z = smartWallZ1 + ssUBz * ssTanDist;
+  const ssArcCX = ssT1X - ssRad;
+  const ssArcCZ = ssT1Z;
+  const ssAng0 = 0;
+  const ssAng1 = Math.atan2(ssT2Z - ssArcCZ, ssT2X - ssArcCX);
+  const ssArcPts = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = ssAng0 + (i / 8) * (ssAng1 - ssAng0);
+    ssArcPts.push([ssArcCX + Math.cos(a) * ssRad, ssArcCZ + Math.sin(a) * ssRad]);
+  }
+  // Subtle warm marble-boutique floor tint inside the full enclosed Smart Store matching Montblanc
+  root.add(makeFloorTintMesh(
+    [
+      [xE - 0.04, smartWallZ0 + 0.04],
+      [smartWallX + 0.04, smartWallZ0 + 0.04],
+      ...ssArcPts,
+      [ssEntX + 0.04, ssEntZ],
+      [d1X + cosF * 0.20, d1Z - sinF * 0.20],
+      [xE - 0.04, zSE - 0.04],
+    ],
+    "#e6e2da",
+    0.032,
+    { roughness: 0.24, metalness: 0.08 },
+  ));
+  // 1) Continuous West lobby-facing glass storefront extending all the way from the Reception wall (z = -3.30) to the curved SW corner
+  addGlassWallSeg(root, smartWallX, smartWallZ0, ssT1X, ssT1Z, ssH, cm.glass, cm.blackSteel);
+  // 2) Curved glass transition corner with Montblanc-style brushed stainless header beam
+  for (let i = 0; i < 8; i++) {
+    addGlassWallSeg(root, ssArcPts[i][0], ssArcPts[i][1], ssArcPts[i + 1][0], ssArcPts[i + 1][1], ssH, cm.glass, cm.blackSteel, { mullions: false });
+    const ax = (ssArcPts[i][0] + ssArcPts[i + 1][0]) * 0.5;
+    const az = (ssArcPts[i][1] + ssArcPts[i + 1][1]) * 0.5;
+    const segLen = Math.hypot(ssArcPts[i + 1][0] - ssArcPts[i][0], ssArcPts[i + 1][1] - ssArcPts[i][1]);
+    const segRot = -Math.atan2(ssArcPts[i + 1][1] - ssArcPts[i][1], ssArcPts[i + 1][0] - ssArcPts[i][0]);
+    addBox(root, ax, ssH - 0.34, az, segLen + 0.02, 0.24, 0.08, mbSteelHeaderMat, { rotY: segRot, cast: false });
+  }
+  // 3) South-West angled glass wall enclosing the Smart Store front right up to the Main Entrance East pier
+  addGlassWallSeg(root, ssT2X, ssT2Z, ssEntX, ssEntZ, ssH, cm.glass, cm.blackSteel);
+  // Tall matte-black double door pull handles on the Smart Store West glass entry (matching Montblanc)
+  for (const hz of [2.45, 2.70]) {
+    addBox(root, smartWallX - 0.06, 0.14, hz, 0.055, 1.38, 0.045, cm.blackSteel, { cast: false });
+  }
+  // Clean Smart Store interior retail display counters matching Montblanc aesthetic
+  const ssCounterMat = new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.32 });
+  for (const [cxS, czS, cwS, cdS] of [
+    [12.95, 0.20, 0.72, 2.40],
+    [12.95, 4.40, 0.72, 2.40],
+    [12.95, 8.60, 0.72, 2.40],
+    [10.40, 11.45, 2.10, 0.64],
+  ]) {
+    addBox(root, cxS, 0.03, czS, cwS, 0.86, cdS, ssCounterMat);
+    addBox(root, cxS, 0.89, czS, cwS, 0.34, cdS, cm.glass, { cast: false });
+  }
+  // Crisp double-sided SMART STORE glass transom header sign matching Montblanc placement
+  const smartTex = makeSignTexture(384, 96, (g, w, h) => {
+    g.fillStyle = "#1f4fd0"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#ffffff"; g.beginPath(); g.arc(48, h * 0.5, 28, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#1f4fd0"; g.font = "800 34px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("S", 48, h * 0.5 + 2);
+    g.fillStyle = "#ffffff"; g.font = "700 30px sans-serif"; g.textAlign = "left";
+    g.fillText("SMART STORE", 92, h * 0.5 + 2);
   });
-  // Call plate between elevators (x: 173, y: 355) facing North (-Z)
-  addBox(root, px(173), 0.98, elevWallZ - 0.14, 0.18, 0.42, 0.08, cm.gold);
-  addBox(root, px(173), 1.24, elevWallZ - 0.185, 0.055, 0.055, 0.025, new THREE.MeshStandardMaterial({ color: "#8ff1ff", emissive: "#39e3ff", emissiveIntensity: 1.5 }));
-  addBox(root, px(173), 1.12, elevWallZ - 0.185, 0.055, 0.055, 0.025, new THREE.MeshStandardMaterial({ color: "#ffe5a3", emissive: "#d9a640", emissiveIntensity: 1.2 }));
-  colliders.push({ x: px(173), z: elevWallZ + 0.1, hw: 2.0, hd: 0.35 });
+  addSignPlane(root, 3.80, 0.68, smartTex, smartWallX - 0.06, ssH - 0.14, 4.20, -Math.PI * 0.5, true);
+  addSignPlane(root, 3.80, 0.68, smartTex, smartWallX + 0.06, ssH - 0.14, 4.20, Math.PI * 0.5, true);
+  // Colliders along Smart Store glass enclosure walls
+  colliders.push({ x: smartWallX, z: (smartWallZ0 + ssT1Z) * 0.5, hw: 0.14, hd: (ssT1Z - smartWallZ0) * 0.5 + 0.1 });
+  const ssSteps = 5;
+  for (let i = 0; i < ssSteps; i++) {
+    const t = (i + 0.5) / ssSteps;
+    colliders.push({
+      x: ssT2X + (ssEntX - ssT2X) * t,
+      z: ssT2Z + (ssEntZ - ssT2Z) * t,
+      hw: 0.24,
+      hd: 0.24,
+    });
+  }
 
-  // Blue PP Box locker ([292,94,310,106]) + golden potted tree ([318,154])
-  addBox(root, px(301), 0.02, pz(100), (310 - 292) * S, 1.38, (106 - 94) * S, new THREE.MeshStandardMaterial({ color: "#2b5fd9", roughness: 0.48 }));
-  const ppTex = makeSignTexture(128, 64, (g, w, h) => {
-    g.fillStyle = "#2b5fd9"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "#ffffff"; g.font = "700 28px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("PP Box", w * 0.5, h * 0.5);
+  // ── F. MONTBLANC BOUTIQUE & CURVED GLASS ENCLOSURE (Dark-framed architectural glass matching both reference photos) ──
+  const mbX0 = -6.8;
+  const mbX1 = 2.8;
+  const mbZ0 = zN + 0.14;
+  const mbZ1 = -7.8;
+  const mbCX = (mbX0 + mbX1) * 0.5;
+  const mbCZ = (mbZ0 + mbZ1) * 0.5;
+  const mbW = mbX1 - mbX0;
+  const mbD = mbZ1 - mbZ0;
+  root.add(makeFloorTintMesh(
+    [[mbX0, mbZ0], [mbX1, mbZ0], [mbX1, mbZ1], [mbX0, mbZ1]],
+    "#e6e2da",
+    0.032,
+    { roughness: 0.24, metalness: 0.08 },
+  ));
+  const mbRad = 1.65;
+  // Crisp matte-black glass storefront frames (matching Photo 2 instead of yellow gold)
+  addGlassWallSeg(root, mbX0, mbZ0, mbX0, mbZ1, mbH, cm.glass, cm.blackSteel);
+  addGlassWallSeg(root, mbX0, mbZ1, mbX1 - mbRad, mbZ1, mbH, cm.glass, cm.blackSteel);
+  addGlassWallSeg(root, mbX1, mbZ0, mbX1, mbZ1 - mbRad, mbH, cm.glass, cm.blackSteel);
+  // Signature curved SE glass corner enclosure with brushed stainless header beam (Photo 1 & Photo 2)
+  const arcPts = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * Math.PI * 0.5;
+    arcPts.push([mbX1 - mbRad + Math.cos(a) * mbRad, mbZ1 - mbRad + Math.sin(a) * mbRad]);
+  }
+  for (let i = 0; i < 8; i++) {
+    addGlassWallSeg(root, arcPts[i][0], arcPts[i][1], arcPts[i + 1][0], arcPts[i + 1][1], mbH, cm.glass, cm.blackSteel, { mullions: false });
+    const ax = (arcPts[i][0] + arcPts[i + 1][0]) * 0.5;
+    const az = (arcPts[i][1] + arcPts[i + 1][1]) * 0.5;
+    const segLen = Math.hypot(arcPts[i + 1][0] - arcPts[i][0], arcPts[i + 1][1] - arcPts[i][1]);
+    const segRot = -Math.atan2(arcPts[i + 1][1] - arcPts[i][1], arcPts[i + 1][0] - arcPts[i][0]);
+    addBox(root, ax, mbH - 0.34, az, segLen + 0.02, 0.24, 0.08, mbSteelHeaderMat, { rotY: segRot, cast: false });
+  }
+  // Tall matte-black double door pull handles on Montblanc South glass entry (Photo 2)
+  for (const hx of [-2.45, -2.20]) {
+    addBox(root, hx, 0.14, mbZ1 + 0.06, 0.045, 1.38, 0.055, cm.blackSteel, { cast: false });
+  }
+  // Large dark editorial portrait poster framed in thin gold between Montblanc & Segafredo (Photo 2)
+  const posterTex = makeSignTexture(192, 320, (g, w, h) => {
+    g.fillStyle = "#111216"; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#b89652"; g.lineWidth = 6; g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = "#262220"; g.beginPath(); g.ellipse(w * 0.52, 118, 34, 42, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#1d1d22"; g.fillRect(42, 160, 112, 146);
+    g.fillStyle = "#d8c4b0"; g.beginPath(); g.ellipse(w * 0.54, 114, 22, 28, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#e8e4dc"; g.fillRect(74, 212, 54, 34);
   });
-  addSignPlane(root, 0.82, 0.4, ppTex, px(301), 0.78, pz(106) + 0.03, 0, false);
-  colliders.push({ x: px(301), z: pz(100), hw: 0.56, hd: 0.38 });
+  addSignPlane(root, 1.32, 2.38, posterTex, mbX0 - 0.72, 1.32, mbZ1 + 0.05, 0, false);
 
-  addPlant(root, px(318), pz(154), 1.08, "#d9a640");
+  const mbCounterMat = new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.32 });
+  for (const [cxM, czM] of [[-4.7, -10.9], [-2.0, -11.4], [0.5, -10.9]]) {
+    addBox(root, cxM, 0.03, czM, 1.85, 0.86, 0.64, mbCounterMat);
+    addBox(root, cxM, 0.89, czM, 1.85, 0.34, 0.64, cm.glass, { cast: false });
+  }
+  // Matte-black glass transom header with crisp brushed-silver MONTBLANC lettering (Photo 2)
+  const mbTex = makeSignTexture(512, 84, (g, w, h) => {
+    g.fillStyle = "#16181c"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#e8ecf2"; g.font = "600 42px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("M O N T B L A N C", w * 0.5, h * 0.52);
+  });
+  addSignPlane(root, 4.6, 0.64, mbTex, mbCX - 0.55, mbH - 0.14, mbZ1 + 0.06, 0, true);
+  addSignPlane(root, 4.6, 0.64, mbTex, mbCX - 0.55, mbH - 0.14, mbZ1 - 0.06, Math.PI, true);
+  colliders.push({ x: mbCX, z: mbCZ, hw: mbW * 0.5, hd: mbD * 0.5 });
 
-  // Three grey sofas in the top-right lounge ([[350,115,397,132,'N'], [355,138,372,205,'W'], [385,138,400,205,'E']])
+  // ── G. DARK LEATHER ATRIUM LOUNGE SOFAS (matching Photo 2), BLUE PP BOX LOCKER & POTTED TREE ──
   const sofaDefs = [
-    [350, 115, 397, 132, "N"],
-    [355, 138, 372, 205, "W"],
-    [385, 138, 400, 205, "E"],
+    [-4.3, 1.6, 2.8, 0.96, "S"],
+    [-6.0, -1.2, 0.96, 3.4, "W"],
+    [-2.5, -1.2, 0.96, 3.4, "E"],
   ];
-  for (const [x0, y0, x1, y1, dir] of sofaDefs) {
-    const sx = px((x0 + x1) * 0.5);
-    const sz = pz((y0 + y1) * 0.5);
-    const sw = (x1 - x0) * S;
-    const sd = (y1 - y0) * S;
-    addSofa(root, sx, sz, sw, sd, "#7b828c", dir);
+  for (const [sx, sz, sw, sd, dir] of sofaDefs) {
+    addSofa(root, sx, sz, sw, sd, "#262930", dir);
     colliders.push({ x: sx, z: sz, hw: sw * 0.5 + 0.05, hd: sd * 0.5 + 0.05 });
   }
 
-  // ── Mont Blanc luxury boutique (bottom middle: [242, 246, 418, 352]) ──
-  const mb = [242, 246, 418, 352];
-  const mbCX = px((mb[0] + mb[2]) * 0.5);
-  const mbCZ = pz((mb[1] + mb[3]) * 0.5);
-  const mbW = (mb[2] - mb[0]) * S;
-  const mbD = (mb[3] - mb[1]) * S;
-  root.add(makeFloorTintMesh(
-    [[mb[0], mb[1]], [mb[2], mb[1]], [mb[2], mb[3]], [mb[0], mb[3]]].map(([x, y]) => [px(x), pz(y)]),
-    "#efe0a8",
-    0.032,
-    { roughness: 0.25, metalness: 0.1 },
-  ));
-  // Gold-framed glass enclosure with curved NW corner arc matching drawLobby3d
-  const mbH = WALL_H * 0.68;
-  addGlassWallSeg(root, px(mb[0] + 26), pz(mb[1]), px(mb[2]), pz(mb[1]), mbH, cm.glass, cm.gold);
-  addGlassWallSeg(root, px(mb[0]), pz(mb[1] + 26), px(mb[0]), pz(mb[3]), mbH, cm.glass, cm.gold);
-  const arcPts = [];
-  for (let i = 0; i <= 6; i++) {
-    const a = Math.PI + (i / 6) * Math.PI * 0.5;
-    arcPts.push([mb[0] + 26 + Math.cos(a) * 26, mb[1] + 26 + Math.sin(a) * 26]);
-  }
-  for (let i = 0; i < 6; i++) {
-    addGlassWallSeg(root, px(arcPts[i][0]), pz(arcPts[i][1]), px(arcPts[i + 1][0]), pz(arcPts[i + 1][1]), mbH, cm.glass, cm.gold, { mullions: false });
-  }
-  // 3 cream display counters matching drawLobby3d ([270..300,290..300], [320..350,300..310], [370..400,290..300])
-  const mbCounterMat = new THREE.MeshStandardMaterial({ color: "#f6f0dc", roughness: 0.35 });
-  for (const [cxM, czM] of [[285, 295], [335, 305], [385, 295]]) {
-    addBox(root, px(cxM), 0.03, pz(czM), 30 * S, 0.86, 10 * S, mbCounterMat);
-    addBox(root, px(cxM), 0.89, pz(czM), 30 * S, 0.34, 10 * S, cm.glass, { cast: false });
-  }
-  // Double-sided MONTBLANC fascia sign
-  const mbTex = makeSignTexture(384, 72, (g, w, h) => {
-    g.fillStyle = "#161518"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "#ffffff"; g.font = "600 34px serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("MONTBLANC", w * 0.5, h * 0.5 + 2);
-  });
-  addSignPlane(root, 4.2, 0.68, mbTex, px((mb[0] + 26 + mb[2]) * 0.5), mbH + 0.14, pz(mb[1]) - 0.08, Math.PI, true);
-  addSignPlane(root, 4.2, 0.68, mbTex, px((mb[0] + 26 + mb[2]) * 0.5), mbH + 0.14, pz(mb[1]) + 0.08, 0, true);
-  // Warm bead-curtain glow bars inside Mont Blanc
-  for (let i = 0; i < 9; i++) {
-    const bx = px(mb[0] + 32 + i * ((mb[2] - mb[0] - 44) / 8));
-    const bead = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.0, 6), cm.warmLed);
-    bead.position.set(bx, 1.5, pz(mb[1] + 10));
-    root.add(bead);
-  }
-  colliders.push({ x: mbCX, z: mbCZ, hw: mbW * 0.5, hd: mbD * 0.5 });
+  // PickPack Group smart parcel locker (matching 2nd-floor PPbox design) placed where the old SW white column stood, facing into the lobby
+  addPPBoxLocker(root, -2.19, 5.65, frontInfo.rotY + Math.PI, "PP001", colliders, { scaleXZ: 1.04, scaleY: 0.96 });
 
-  // ── Segafredo 2-storey dark cafe (far right: [422, 182, 520, 350]) ──
-  const sg = [422, 182, 520, 350];
-  const sgCX = px((sg[0] + sg[2]) * 0.5);
-  const sgCZ = pz((sg[1] + sg[3]) * 0.5);
-  const sgW = (sg[2] - sg[0]) * S;
-  const sgD = (sg[3] - sg[1]) * S;
-  const sgH = WALL_H * 0.94;
-  root.add(makeFloorTintMesh(
-    [[sg[0], sg[1]], [sg[2], sg[1]], [sg[2], sg[3]], [sg[0], sg[3]]].map(([x, y]) => [px(x), pz(y)]),
-    "#3a2c22",
-    0.032,
-    { roughness: 0.55 },
-  ));
-  // Extend Segafredo's lobby-side glass partition cleanly from front entrance corner ([422, frontLineY]) back to [422, 350]
-  addGlassWallSeg(root, px(sg[0]), pz(frontLineY), px(sg[0]), pz(sg[3]), sgH, cm.glassDark, cm.blackSteel);
-  // Ground-floor espresso bar counter ([440..500, 200..214])
-  addBox(root, px(470), 0.03, pz(207), 60 * S, 0.96, 14 * S, new THREE.MeshStandardMaterial({ color: "#5a3a24", roughness: 0.55 }));
-  addBox(root, px(470), 0.99, pz(207), 60 * S, 0.08, 14 * S + 0.06, new THREE.MeshStandardMaterial({ color: "#c9342c", roughness: 0.4 }));
-  // Staircase up to mezzanine along left glass (10 steps from y 330 to MZ 262)
-  const mezzY = 1.92;
-  for (let s = 0; s < 10; s++) {
-    const sy = 326.5 - s * 7;
-    addBox(root, px(431), 0.04 + s * (mezzY / 10), pz(sy), 14 * S, 0.14, 7 * S, new THREE.MeshStandardMaterial({ color: "#6a4a34", roughness: 0.65 }));
-  }
-  // Mezzanine slab over back half (y 182..262) + glass railing along y = 262
-  const mezzZCenter = pz((sg[1] + 262) * 0.5);
-  const mezzDepth = (262 - sg[1]) * S;
-  addBox(root, sgCX, mezzY - 0.14, mezzZCenter, sgW - 0.12, 0.14, mezzDepth - 0.08, new THREE.MeshStandardMaterial({ color: "#4a3628", roughness: 0.6 }));
-  addGlassWallSeg(root, px(sg[0] + 18), pz(262), px(sg[2] - 1), pz(262), 0.78, cm.glass, cm.blackSteel, { y0: mezzY, mullions: true });
-  // Mezzanine tables with red chairs (resting directly on mezzanine slab y = mezzY)
-  for (const [tx, ty] of [[452, 212], [492, 212], [492, 240]]) {
-    const mt = addRoundTableSet(root, px(tx), pz(ty), 0.42, "#f1ece2", "#c0302a", 2);
-    mt.position.y = mezzY + 0.02;
-  }
-  // Ground-floor cafe tables with red chairs
-  addRoundTableSet(root, px(455), pz(282), 0.46, "#2b211c", "#c0302a", 2);
-  addRoundTableSet(root, px(492), pz(282), 0.46, "#2b211c", "#c0302a", 2);
-  // SEGAFREDO sign on West glass facade facing into the lobby
-  const sgTex = makeSignTexture(384, 72, (g, w, h) => {
-    g.fillStyle = "#181414"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "#e0312b"; g.beginPath(); g.arc(46, h * 0.5, 22, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#ffffff"; g.font = "800 28px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("S", 46, h * 0.5 + 1);
-    g.fillStyle = "#f2f0ec"; g.font = "700 32px sans-serif"; g.textAlign = "left";
-    g.fillText("SEGAFREDO", 84, h * 0.5 + 2);
-  });
-  addSignPlane(root, 4.2, 0.72, sgTex, px(sg[0]) - 0.08, 3.05, sgCZ, -Math.PI * 0.5, true);
-  colliders.push({ x: sgCX, z: sgCZ, hw: sgW * 0.5, hd: sgD * 0.5 });
+  // West lounge potted tree (potted plants from the East lobby partition & Smart Store areas removed)
+  addPlant(root, -4.4, 3.6, 1.15, "#d9a640");
 
-  // 5 Hanging cube-grid LED chandeliers matching drawLobby3d coordinates
-  for (const [cxL, cyL, szL] of [
-    [190, 255, 46],
-    [255, 170, 50],
-    [345, 235, 40],
-    [215, 335, 36],
-    [390, 170, 40],
+  // (All Floor 1 vertical white structural columns removed for an unobstructed Grand Lobby atrium matching reference photos)
+
+  // ── I. 5 HANGING SPARKLING 3D WIREFRAME CUBE-MATRIX LED CHANDELIERS (matching both reference photos) ──
+  const chWireMat = new THREE.LineBasicMaterial({ color: "#cfd6e0", transparent: true, opacity: 0.55 });
+  const chSparkleMat = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#eef6ff", emissiveIntensity: 2.2, roughness: 0.1 });
+  const chMountMat = new THREE.MeshStandardMaterial({ color: "#b6bcc6", roughness: 0.25, metalness: 0.85 });
+  const chBulbGeo = new THREE.SphereGeometry(0.032, 6, 5);
+  for (const [cxL, czL, cw, chH] of [
+    [7.2, -9.0, 1.50, 0.86],
+    [5.8, -4.6, 1.68, 0.94],
+    [4.4, 2.2, 1.85, 1.05],
+    [-1.2, -2.2, 1.72, 0.96],
+    [7.6, 5.8, 1.56, 0.90],
   ]) {
     const ch = new THREE.Group();
-    const cw = szL * S * 0.58;
-    ch.position.set(px(cxL), WALL_H - 0.52, pz(cyL));
+    ch.position.set(cxL, WALL_H - 0.12, czL);
+    // Brushed chrome ceiling canopy rosette
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.06, 14), chMountMat);
+    canopy.position.y = 0.04;
+    ch.add(canopy);
+    // Fine 3D silver wireframe lattice cube
+    const cage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(cw, chH, cw)), chWireMat);
+    cage.position.y = -chH * 0.5;
+    ch.add(cage);
+    const innerCage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(cw * 0.56, chH * 0.62, cw * 0.56)), chWireMat);
+    innerCage.position.y = -chH * 0.5;
+    ch.add(innerCage);
+    // 3x3x3 pinpoint sparkling white LED matrix inside the wireframe lattice
     for (let ix = -1; ix <= 1; ix++) {
-      for (let iz = -1; iz <= 1; iz++) {
-        const drop = 0.08 + ((Math.abs(ix) + Math.abs(iz)) % 2) * 0.14;
-        const cube = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), cm.warmLed);
-        cube.position.set(ix * cw * 0.42, -drop, iz * cw * 0.42);
-        ch.add(cube);
+      for (let iy = 0; iy <= 2; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const bulb = new THREE.Mesh(chBulbGeo, chSparkleMat);
+          bulb.position.set(ix * cw * 0.36, -0.14 - iy * (chH * 0.36), iz * cw * 0.36);
+          ch.add(bulb);
+        }
       }
     }
     root.add(ch);
@@ -1346,21 +1954,11 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   holoGroup.visible = false;
   root.add(holoGroup);
 
-  // Transform Floor 1 colliders & interactives into world coordinates matching root.rotation.y = Math.PI
-  for (let i = f1ColStart; i < colliders.length; i++) {
-    colliders[i].x = -colliders[i].x;
-    colliders[i].z = -colliders[i].z;
-  }
-  for (let i = f1IntStart; i < interactives.length; i++) {
-    interactives[i].x = -interactives[i].x;
-    interactives[i].z = -interactives[i].z;
-  }
-
   return {
-    footprintPoly: basePoly.map(([x, z]) => [-x, -z]),
-    bounds: { w: 22.6, d: 16.8 },
-    spawn: { x: -px(278), z: -pz(98), yaw: 0 },
-    elevatorPos: { x: -px(173), z: -pz(336) },
+    footprintPoly: basePoly,
+    bounds: { w: 30.7, d: 29.63 },
+    spawn: { x: 2.6, z: 6.4, yaw: Math.PI },
+    elevatorPos: { x: liftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
     holoGroup,
@@ -1406,21 +2004,19 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   const roofCapGroup = new THREE.Group();
   const holoGroup = new THREE.Group();
 
-  // Compute exact local X along the angled South (+Z) front facade (red line from reference image)
+  // Unified architectural coordinates aligned 1:1 to TOWER_ARCH (14th-floor master grid)
+  const A = TOWER_ARCH;
+  const invF2 = (wx, wz) => [
+    (wz - F2_TZ) / F2_LOCAL_SX,
+    -(wx - F2_TX) / F2_LOCAL_SZ,
+  ];
   const lxFrontAt = (lz) => {
     const wx = -lz * F2_LOCAL_SZ + F2_TX;
-    const wz = getTowerFrontZ(wx) - 0.14;
+    const wz = getTowerFrontZ(wx) - 0.16;
     return (wz - F2_TZ) / F2_LOCAL_SX;
   };
-  const lxFrontE = lxFrontAt(pz(103)); // East front corner (wx = +15.4, wz = +14.84)
-  const lxFrontW = lxFrontAt(pz(870)); // West front corner (wx = -15.4, wz = +8.28)
-
-  const basePoly = [
-    [px(440), pz(103)],
-    [lxFrontE, pz(103)],
-    [lxFrontW, pz(870)],
-    [px(440), pz(870)],
-  ];
+  const basePoly = getTowerFootprintPoly(-0.16).map(([wx, wz]) => invF2(wx, wz));
+  const [pNW, pNEN, pNES, pEN, pSE, pSWM, pSWW, pWW] = basePoly;
 
   const oakTex = makeFloorTexture("oak_washed", 1, 1);
   const oakMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.62 });
@@ -1428,13 +2024,48 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   holoGroup.add(makeEdgeLoop(basePoly, 0.05, "#39e3ff"));
   holoGroup.add(makeEdgeLoop(basePoly, WALL_H, "#39e3ff"));
 
-  // Perimeter walls matching the angled South front facade (East solid, North solid, Angled South & West glass)
-  addWallSeg(root, px(440), pz(103), lxFrontE, pz(103), WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
-  addWallSeg(root, px(440), pz(103), px(440), pz(870), WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
-  addGlassWallSeg(frontGroup, lxFrontE, pz(103), lxFrontW, pz(870), WALL_H, cm.glass, cm.blackSteel);
-  addGlassWallSeg(frontGroup, lxFrontW, pz(870), px(440), pz(870), WALL_H, cm.glass, cm.blackSteel);
+  // Exact 8-vertex perimeter walls matching the tower exterior shell (North core, NE staircase notch, East ACP, South/SW glass, West window bay)
+  addWallSeg(root, pNW[0], pNW[1], pNEN[0], pNEN[1], WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
+  addWallSeg(root, pNEN[0], pNEN[1], pNES[0], pNES[1], WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
+  addWallSeg(root, pNES[0], pNES[1], pEN[0], pEN[1], WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
+  addWallSeg(root, pEN[0], pEN[1], pSE[0], pSE[1], WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
+  addGlassWallSeg(frontGroup, pSE[0], pSE[1], pSWM[0], pSWM[1], WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, pSWM[0], pSWM[1], pSWW[0], pSWW[1], WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, pSWW[0], pSWW[1], pWW[0], pWW[1], WALL_H, cm.glass, cm.blackSteel);
+  // West perimeter wall matching exterior West window opening (z = -12.14..-8.29 framed multi-pane window, solid flanks)
+  const [lxWin0, lzWestWall] = invF2(A.xW + 0.16, A.westWinZ0);
+  const [lxWin1] = invF2(A.xW + 0.16, A.westWinZ1);
+  addWallSeg(root, pNW[0], lzWestWall, lxWin0, lzWestWall, WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
+  {
+    const winMidX = (lxWin0 + lxWin1) * 0.5;
+    const winSpanX = Math.abs(lxWin1 - lxWin0);
+    // Solid sill & header continuous with flanking white walls (in root so visible in both Orbit & Walk views)
+    addBox(root, winMidX, 0, lzWestWall, winSpanX, 0.67, 0.24, cm.wallSoft);
+    addBox(root, winMidX, 3.06, lzWestWall, winSpanX, WALL_H - 3.06, 0.24, cm.wallSoft);
+    // Tinted transparent window glazing
+    const westGlassMat = new THREE.MeshPhysicalMaterial({
+      color: "#c8e3f6",
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.08,
+      metalness: 0.12,
+      depthWrite: false,
+    });
+    addBox(root, winMidX, 0.72, lzWestWall, winSpanX - 0.08, 2.34, 0.05, westGlassMat, { cast: false });
+    // Black-steel outer frame, horizontal transom (matching North windows at y=1.62), and 2 vertical mullions (3 panes)
+    addBox(root, winMidX, 0.67, lzWestWall, winSpanX + 0.04, 0.08, 0.22, cm.blackSteel);
+    addBox(root, winMidX, 3.02, lzWestWall, winSpanX + 0.04, 0.08, 0.20, cm.blackSteel);
+    addBox(root, winMidX, 1.62, lzWestWall, winSpanX - 0.06, 0.07, 0.14, cm.blackSteel, { cast: false });
+    for (const f of [0, 1 / 3, 2 / 3, 1]) {
+      const mx = lxWin0 + (lxWin1 - lxWin0) * f;
+      const isEdge = f === 0 || f === 1;
+      addBox(root, mx, 0.71, lzWestWall, isEdge ? 0.08 : 0.06, 2.35, isEdge ? 0.18 : 0.13, cm.blackSteel, { cast: isEdge });
+    }
+    f2Colliders.push({ x: winMidX, z: lzWestWall, hw: winSpanX * 0.5, hd: 0.15 });
+  }
+  addWallSeg(root, lxWin1, lzWestWall, pWW[0], lzWestWall, WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
 
-  // 4 tall black-framed 2-pane windows on west wall with procedural daylight cityscape view
+  // 4 tall black-framed 2-pane windows on North wall (West of stacked Elevator Shaft, matching exterior North rhythm)
   const winCityTex = makeSignTexture(256, 384, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, "#7cb0dc");
@@ -1442,7 +2073,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     grad.addColorStop(1, "#dbe6ee");
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
-    // Faint modern city tower silhouettes outside
     const bldgs = [
       [8, 130, 58, 254, "#6886a3"],
       [74, 92, 66, 292, "#7f9bb8"],
@@ -1468,44 +2098,55 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     roughness: 0.14,
     metalness: 0.12,
   });
-  for (const wy of [368, 480, 592, 704]) {
-    const wz = pz(wy);
-    addBox(root, px(444), 0.72, wz, 0.06, 2.38, 1.84, winGlassMat, { cast: false });
-    // Deep matte-black outer frame + lower-middle transom bar + projecting sill
-    addBox(root, px(445.5), 3.06, wz, 0.14, 0.09, 1.98, cm.blackSteel);
-    addBox(root, px(445.5), 0.67, wz, 0.16, 0.08, 2.02, cm.blackSteel);
-    addBox(root, px(445.5), 0.72, wz - 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
-    addBox(root, px(445.5), 0.72, wz + 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
-    addBox(root, px(445.5), 1.62, wz, 0.12, 0.07, 1.86, cm.blackSteel, { cast: false });
-    addBox(root, px(445.5), 0.72, wz, 0.11, 2.38, 0.06, cm.blackSteel, { cast: false });
+  for (const wxWin of [2.1, -2.5, -7.1, -11.7]) {
+    const [, wz] = invF2(wxWin, A.zN + 0.16);
+    addBox(root, pNW[0] + 0.12, 0.72, wz, 0.06, 2.38, 1.84, winGlassMat, { cast: false });
+    addBox(root, pNW[0] + 0.16, 3.06, wz, 0.14, 0.09, 1.98, cm.blackSteel);
+    addBox(root, pNW[0] + 0.16, 0.67, wz, 0.16, 0.08, 2.02, cm.blackSteel);
+    addBox(root, pNW[0] + 0.16, 0.72, wz - 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
+    addBox(root, pNW[0] + 0.16, 0.72, wz + 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
+    addBox(root, pNW[0] + 0.16, 1.62, wz, 0.12, 0.07, 1.86, cm.blackSteel, { cast: false });
+    addBox(root, pNW[0] + 0.16, 0.72, wz, 0.11, 2.38, 0.06, cm.blackSteel, { cast: false });
   }
 
-  // Twin tall mirror-bronze framed elevator portals on west wall (matching lobby reference photos)
+  // ── Stacked Vertical Core: NE Staircase (x=9.81..13.55, z=-14.8..-5.99) + Recessed Twin Elevators (x=4.71..9.81, z=-14.8..-10.67) ──
+  const [lxElevDoor, lzShaftW] = invF2(A.elevShaftX0, A.elevDoorZ);
+  const [, lzShaftE] = invF2(A.elevShaftX1, A.elevDoorZ); // Also stair West wall (wx = 9.81)
+  const [lxStairS] = invF2(A.stairX1, A.stairZ1); // wz = -5.99
+  const [, lzLiftA] = invF2(A.liftAX, A.elevDoorZ);
+  const [, lzLiftB] = invF2(A.liftBX, A.elevDoorZ);
+  const elevMidZ = (lzLiftA + lzLiftB) * 0.5;
+  const liftDoorLocalW = (A.liftDoorW - 0.24) / F2_LOCAL_SZ;
+
+  // NE Staircase enclosure walls (West wall separating staircase from Lift Lobby + South wall separating from Dressing Room)
+  addWallSeg(root, pNEN[0], lzShaftE, lxStairS, lzShaftE, WALL_H, 0.22, cm.wallSoft, { colliders: f2Colliders });
+  addWallSeg(root, lxStairS, lzShaftE, lxStairS, pNES[1], WALL_H, 0.22, cm.wallSoft, { colliders: f2Colliders });
+  // Elevator shaft West enclosure wall + front portal piers
+  addWallSeg(root, pNW[0], lzShaftW, lxElevDoor, lzShaftW, WALL_H, 0.22, cm.wallSoft, { colliders: f2Colliders });
+  addWallSeg(root, lxElevDoor, lzShaftE, lxElevDoor, lzLiftA - liftDoorLocalW * 0.5, WALL_H, 0.22, cm.wallSoft);
+  addWallSeg(root, lxElevDoor, lzLiftA + liftDoorLocalW * 0.5, lxElevDoor, lzLiftB - liftDoorLocalW * 0.5, WALL_H, 0.22, cm.wallSoft);
+  addWallSeg(root, lxElevDoor, lzLiftB + liftDoorLocalW * 0.5, lxElevDoor, lzShaftW, WALL_H, 0.22, cm.wallSoft);
+
+  // Twin tall mirror-bronze framed elevator portals facing South (+Z world = +X local)
   const liftBronzeFrameMat = new THREE.MeshStandardMaterial({ color: "#9c6d42", roughness: 0.16, metalness: 0.88 });
-  add3DElevatorDoor(root, px(444), pz((112 + 162) * 0.5), (162 - 112) * K2 * S, Math.PI * 0.5, "LIFT A", cm, {
+  add3DElevatorDoor(root, lxElevDoor, lzLiftA, liftDoorLocalW, Math.PI * 0.5, "LIFT A", cm, {
     openFrac: 0.28,
     glassDoors: false,
     doorColor: "#a27246",
     shaftD: 0.24,
   });
-  add3DElevatorDoor(root, px(444), pz((170 + 220) * 0.5), (220 - 170) * K2 * S, Math.PI * 0.5, "LIFT B", cm, {
+  add3DElevatorDoor(root, lxElevDoor, lzLiftB, liftDoorLocalW, Math.PI * 0.5, "LIFT B", cm, {
     openFrac: 0,
     glassDoors: false,
     doorColor: "#a27246",
     shaftD: 0.24,
   });
-  // Tall mirror-bronze portal surround trim extending upward for sleek full-height proportion
-  for (const [ly0, ly1] of [[112, 162], [170, 220]]) {
-    const lz = pz((ly0 + ly1) * 0.5);
-    const lw = (ly1 - ly0) * K2 * S;
-    addBox(root, px(445.5), 2.74, lz, 0.10, 0.56, lw + 0.32, liftBronzeFrameMat, { cast: false });
+  for (const lz of [lzLiftA, lzLiftB]) {
+    addBox(root, lxElevDoor + 0.08, 2.74, lz, 0.10, 0.56, liftDoorLocalW + 0.28, liftBronzeFrameMat, { cast: false });
   }
-  // White wall-mounted elevator call-button panel centered between Lift A & Lift B
-  const callPanelX = px(445.8);
-  const callPanelZ = pz(166);
-  addBox(root, callPanelX, 1.18, callPanelZ, 0.04, 0.30, 0.12, new THREE.MeshStandardMaterial({ color: "#f2f0eb", roughness: 0.3 }));
-  addBox(root, callPanelX + 0.022, 1.24, callPanelZ, 0.015, 0.11, 0.06, new THREE.MeshStandardMaterial({ color: "#2d3035", roughness: 0.35 }), { cast: false });
-  // Two crisp dark charcoal welcome mats — one centered in front of each elevator portal
+  const callPanelX = lxElevDoor + 0.12;
+  addBox(root, callPanelX, 1.18, elevMidZ, 0.04, 0.30, 0.12, new THREE.MeshStandardMaterial({ color: "#f2f0eb", roughness: 0.3 }));
+  addBox(root, callPanelX + 0.022, 1.24, elevMidZ, 0.015, 0.11, 0.06, new THREE.MeshStandardMaterial({ color: "#2d3035", roughness: 0.35 }), { cast: false });
   const lobbyMatGeo = new THREE.MeshStandardMaterial({
     color: "#33363b",
     roughness: 0.96,
@@ -1514,31 +2155,26 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  for (const lzCenter of [pz(137), pz(195)]) {
-    addBox(root, px(461), 0.012, lzCenter, 0.78, 0.016, 1.34, lobbyMatGeo, { cast: false });
+  for (const lzCenter of [lzLiftA, lzLiftB]) {
+    addBox(root, lxElevDoor + 0.56, 0.012, lzCenter, 0.72, 0.016, 1.26, lobbyMatGeo, { cast: false });
   }
 
-  // Closed white emergency EXIT door on north wall + dark floor mat + glowing green hanging blade sign + face-scan panel
-  const exitDoorX = px(537);
-  const exitDoorZ = pz(107);
-  addBox(root, exitDoorX, 0.02, exitDoorZ, 1.48, 2.24, 0.12, new THREE.MeshStandardMaterial({ color: "#f4f2ec", roughness: 0.45 }));
-  // Subtle dark reveal door frame & black lever handle
-  addBox(root, exitDoorX - 0.74, 0.02, exitDoorZ + 0.02, 0.045, 2.24, 0.14, cm.blackSteel, { cast: false });
-  addBox(root, exitDoorX + 0.74, 0.02, exitDoorZ + 0.02, 0.045, 2.24, 0.14, cm.blackSteel, { cast: false });
-  addBox(root, exitDoorX, 2.24, exitDoorZ + 0.02, 1.52, 0.045, 0.14, cm.blackSteel, { cast: false });
-  addBox(root, exitDoorX + 0.56, 1.02, exitDoorZ + 0.08, 0.12, 0.03, 0.05, cm.blackSteel, { cast: false });
-  // Dark charcoal floor mat directly under the EXIT door
-  addBox(root, exitDoorX, 0.012, pz(122), 1.46, 0.016, 0.68, lobbyMatGeo, { cast: false });
-  // White double wall switches west of EXIT door
-  addBox(root, px(502), 1.24, pz(107.2), 0.18, 0.09, 0.025, new THREE.MeshStandardMaterial({ color: "#f2f0eb", roughness: 0.35 }), { cast: false });
-  // Small white/grey utility crate resting on wooden skids tucked neatly along north wall
-  const crateX = px(492);
-  const crateZ = pz(111);
-  addBox(root, crateX, 0.02, crateZ, 0.80, 0.06, 0.26, new THREE.MeshStandardMaterial({ color: "#a6855c", roughness: 0.82 }));
-  addBox(root, crateX, 0.08, crateZ, 0.78, 0.36, 0.24, new THREE.MeshStandardMaterial({ color: "#dcdad3", roughness: 0.52 }));
-  addBox(root, crateX, 0.43, crateZ, 0.80, 0.025, 0.26, new THREE.MeshStandardMaterial({ color: "#c2c0b8", roughness: 0.55 }), { cast: false });
+  // Closed white emergency EXIT door on NE Staircase West wall (opening into Lift Lobby) + glowing green blade sign + face-scan panel
+  const [exitDoorX] = invF2(A.stairX0, -8.35);
+  const exitDoorZ = lzShaftE + 0.12;
+  addBox(root, exitDoorX, 0.02, exitDoorZ, 1.28, 2.24, 0.12, new THREE.MeshStandardMaterial({ color: "#f4f2ec", roughness: 0.45 }));
+  addBox(root, exitDoorX - 0.64, 0.02, exitDoorZ + 0.02, 0.045, 2.24, 0.14, cm.blackSteel, { cast: false });
+  addBox(root, exitDoorX + 0.64, 0.02, exitDoorZ + 0.02, 0.045, 2.24, 0.14, cm.blackSteel, { cast: false });
+  addBox(root, exitDoorX, 2.24, exitDoorZ + 0.02, 1.32, 0.045, 0.14, cm.blackSteel, { cast: false });
+  addBox(root, exitDoorX + 0.46, 1.02, exitDoorZ + 0.08, 0.12, 0.03, 0.05, cm.blackSteel, { cast: false });
+  addBox(root, exitDoorX, 0.012, exitDoorZ + 0.44, 1.24, 0.016, 0.58, lobbyMatGeo, { cast: false });
+  addBox(root, exitDoorX - 0.92, 1.24, exitDoorZ + 0.02, 0.18, 0.09, 0.025, new THREE.MeshStandardMaterial({ color: "#f2f0eb", roughness: 0.35 }), { cast: false });
+  const crateX = exitDoorX - 1.12;
+  const crateZ = exitDoorZ + 0.14;
+  addBox(root, crateX, 0.02, crateZ, 0.68, 0.06, 0.24, new THREE.MeshStandardMaterial({ color: "#a6855c", roughness: 0.82 }));
+  addBox(root, crateX, 0.08, crateZ, 0.66, 0.36, 0.22, new THREE.MeshStandardMaterial({ color: "#dcdad3", roughness: 0.52 }));
+  addBox(root, crateX, 0.43, crateZ, 0.68, 0.025, 0.24, new THREE.MeshStandardMaterial({ color: "#c2c0b8", roughness: 0.55 }), { cast: false });
 
-  // Glowing green hanging edge-lit "EXIT" blade sign perpendicular to the north wall
   const exitTex = makeSignTexture(128, 48, (g, w, h) => {
     g.fillStyle = "#19a857"; g.fillRect(0, 0, w, h);
     g.strokeStyle = "#9effc6"; g.lineWidth = 3; g.strokeRect(3, 3, w - 6, h - 6);
@@ -1549,12 +2185,11 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     new THREE.BoxGeometry(0.035, 0.22, 0.46),
     new THREE.MeshStandardMaterial({ color: "#28d474", emissive: "#1bb85f", emissiveIntensity: 1.1, transparent: true, opacity: 0.92 }),
   );
-  exitBlade.position.set(exitDoorX, 3.04, pz(115));
+  exitBlade.position.set(exitDoorX, 3.04, exitDoorZ + 0.28);
   root.add(exitBlade);
-  addSignPlane(root, 0.44, 0.20, exitTex, exitDoorX + 0.02, 3.04, pz(115), Math.PI * 0.5, true);
-  addSignPlane(root, 0.44, 0.20, exitTex, exitDoorX - 0.02, 3.04, pz(115), -Math.PI * 0.5, true);
+  addSignPlane(root, 0.44, 0.20, exitTex, exitDoorX + 0.02, 3.04, exitDoorZ + 0.28, Math.PI * 0.5, true);
+  addSignPlane(root, 0.44, 0.20, exitTex, exitDoorX - 0.02, 3.04, exitDoorZ + 0.28, -Math.PI * 0.5, true);
 
-  // Face-scan blue biometric access terminal mounted on north wall just east of the EXIT door
   const faceScanTex = makeSignTexture(96, 160, (g, w, h) => {
     g.fillStyle = "#0e2240"; g.fillRect(0, 0, w, h);
     const sg = g.createLinearGradient(0, 0, 0, h);
@@ -1564,48 +2199,46 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     g.beginPath(); g.arc(w * 0.5, h * 0.44, 22, 0, Math.PI * 2); g.stroke();
     g.fillStyle = "#8bc8ff"; g.fillRect(24, h - 22, w - 48, 8);
   });
-  const fsX = px(604);
-  const fsZ = pz(107.6);
+  const fsX = exitDoorX + 1.04;
+  const fsZ = exitDoorZ + 0.04;
   addBox(root, fsX, 1.24, fsZ, 0.16, 0.36, 0.055, new THREE.MeshStandardMaterial({ color: "#4e5359", roughness: 0.35, metalness: 0.55 }), { cast: false });
   addSignPlane(root, 0.125, 0.26, faceScanTex, fsX, 1.44, fsZ + 0.032, 0, true);
 
-  // Solid south reception wall with matching vertical fluted bronze-brown wood accent paneling
-  addWallSeg(root, px(440), pz(312), px(667), pz(312), WALL_H, 0.2, cm.wallSoft, { colliders });
+  // Solid West Reception accent wall (wx = 4.71, wz = -10.67..-5.58) with vertical fluted bronze-brown wood slats
+  addWallSeg(root, lxElevDoor, lzShaftW, px(667), lzShaftW, WALL_H, 0.2, cm.wallSoft, { colliders });
   const recAccentCoreMat = new THREE.MeshStandardMaterial({ color: "#5c4a39", roughness: 0.72, metalness: 0.04 });
   const recAccentSlatMat = new THREE.MeshStandardMaterial({ color: "#735d47", roughness: 0.62, metalness: 0.04 });
   const recMetalDividerMat = new THREE.MeshStandardMaterial({ color: "#c9b89d", roughness: 0.26, metalness: 0.85 });
-  const accentZ = pz(312) - 0.11;
-  const accentX0 = px(446);
+  const accentZ = lzShaftW - 0.11;
+  const accentX0 = lxElevDoor + 0.14;
   const accentX1 = px(662);
   const accentW = accentX1 - accentX0;
   const accentCX = (accentX0 + accentX1) * 0.5;
   addBox(root, accentCX, 0.02, accentZ, accentW, WALL_H - 0.04, 0.05, recAccentCoreMat, { cast: false });
-  const wallSlatCount = 58;
-  const wallSlatGeo = new THREE.BoxGeometry(0.058, WALL_H - 0.06, 0.036);
+  const wallSlatCount = 44;
+  const wallSlatGeo = new THREE.BoxGeometry(0.052, WALL_H - 0.06, 0.036);
   const wallSlats = new THREE.InstancedMesh(wallSlatGeo, recAccentSlatMat, wallSlatCount);
   wallSlats.receiveShadow = true;
   const wsDummy = new THREE.Object3D();
   for (let i = 0; i < wallSlatCount; i++) {
-    wsDummy.position.set(accentX0 + 0.08 + (i / (wallSlatCount - 1)) * (accentW - 0.16), WALL_H * 0.5, accentZ - 0.035);
+    wsDummy.position.set(accentX0 + 0.06 + (i / (wallSlatCount - 1)) * (accentW - 0.12), WALL_H * 0.5, accentZ - 0.035);
     wsDummy.updateMatrix();
     wallSlats.setMatrixAt(i, wsDummy.matrix);
   }
   wallSlats.instanceMatrix.needsUpdate = true;
   wallSlats.computeBoundingSphere();
   root.add(wallSlats);
-  // Subtle thin vertical brass-champagne inlay strips matching the photo's south accent wall
   for (const frac of [0.24, 0.50, 0.76]) {
     addBox(root, accentX0 + accentW * frac, 0.02, accentZ - 0.052, 0.025, WALL_H - 0.06, 0.015, recMetalDividerMat, { cast: false });
   }
 
-  // ── Reception Area — Kept directly opposite Lift A & Lift B, facing West (-X) toward elevator doors ──
-  // Palette updated to match the uploaded photos: deep bronze-brown fluted wood + mottled taupe-brown veined marble
-  const elevMidZ = pz((112 + 220) * 0.5); // Centered squarely across Lift A & Lift B (~ -10.00 m)
-  const recDeskX = px(589); // ~ -6.22 m (generous clear walkways to elevators, EXIT door & dressing room)
+  // ── Reception Area — Shortened to align flush with Conference Room North wall (cfZ0 = pz(292)) ──
+  const [recDeskX] = invF2(7.28, -7.25);
+  const recDeskZ = pz(292) + 0.94; // Corridor end aligns flush with cfZ0 = pz(292) (-6.06)
 
   // Build curved reception desk in local space (front = +Z) then rotate -PI/2 so front faces -X (elevators)
   const recGroup = new THREE.Group();
-  recGroup.position.set(recDeskX, 0.02, elevMidZ);
+  recGroup.position.set(recDeskX, 0.02, recDeskZ);
   recGroup.rotation.y = -Math.PI * 0.5;
 
   const makeRoundedPlanShape = (w, d, r) => {
@@ -1665,8 +2298,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   const recMarbleMat = new THREE.MeshStandardMaterial({ map: recMarbleTex, roughness: 0.22, metalness: 0.06 });
   const recBrassTrim = new THREE.MeshStandardMaterial({ color: "#b89050", roughness: 0.26, metalness: 0.82 });
 
-  // Recessed bronze toe-kick plinth & warm under-counter LED glow strip
-  const plinthGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(2.44, 0.66, 0.26), { depth: 0.09, bevelEnabled: false });
+  // Recessed bronze toe-kick plinth & warm under-counter LED glow strip (shortened to 1.88 m local span)
+  const plinthGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(1.64, 0.64, 0.24), { depth: 0.09, bevelEnabled: false });
   plinthGeo.rotateX(-Math.PI * 0.5);
   const plinthMesh = new THREE.Mesh(plinthGeo, recWoodDark);
   plinthMesh.position.y = 0;
@@ -1674,10 +2307,10 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   plinthMesh.receiveShadow = true;
   recGroup.add(plinthMesh);
 
-  addBox(recGroup, 0, 0.088, 0.345, 2.02, 0.02, 0.028, cm.warmLed, { cast: false });
+  addBox(recGroup, 0, 0.088, 0.335, 1.32, 0.02, 0.028, cm.warmLed, { cast: false });
 
   // Main curved desk core body
-  const bodyGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(2.60, 0.78, 0.32), {
+  const bodyGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(1.78, 0.74, 0.28), {
     depth: 0.89,
     bevelEnabled: true,
     bevelThickness: 0.015,
@@ -1693,15 +2326,15 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
 
   // Tactile vertical fluted timber slats across the straight front face & curved corner arcs
   const slatGeo = new THREE.BoxGeometry(0.045, 0.86, 0.036);
-  const slatCount = 25;
+  const slatCount = 17;
   const frontSlats = new THREE.InstancedMesh(slatGeo, recWoodWarm, slatCount);
   frontSlats.castShadow = true;
   frontSlats.receiveShadow = true;
   const slatDummy = new THREE.Object3D();
   for (let i = 0; i < slatCount; i++) {
     const t = i / (slatCount - 1);
-    const sx = -0.96 + t * 1.92;
-    slatDummy.position.set(sx, 0.53, 0.402);
+    const sx = -0.60 + t * 1.20;
+    slatDummy.position.set(sx, 0.53, 0.382);
     slatDummy.rotation.set(0, 0, 0);
     slatDummy.updateMatrix();
     frontSlats.setMatrixAt(i, slatDummy.matrix);
@@ -1713,8 +2346,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   for (const side of [-1, 1]) {
     for (let j = 1; j <= 5; j++) {
       const ang = (j / 5) * (Math.PI * 0.5);
-      const sx = side * (0.98 + Math.sin(ang) * 0.335);
-      const sz = 0.07 + Math.cos(ang) * 0.335;
+      const sx = side * (0.61 + Math.sin(ang) * 0.295);
+      const sz = 0.085 + Math.cos(ang) * 0.295;
       const rib = new THREE.Mesh(slatGeo, recWoodWarm);
       rib.position.set(sx, 0.53, sz);
       rib.rotation.y = side * ang;
@@ -1722,8 +2355,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     }
   }
 
-  // Beveled warm mottled brown-taupe marble main desktop overhang
-  const topGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(2.74, 0.88, 0.35), {
+  // Beveled warm mottled brown-taupe marble main desktop overhang (1.88 local span flush with cfZ0)
+  const topGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(1.88, 0.84, 0.31), {
     depth: 0.068,
     bevelEnabled: true,
     bevelThickness: 0.01,
@@ -1738,8 +2371,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   recGroup.add(topMesh);
 
   // Subtle raised marble transaction ledge with recessed bronze reveal facing elevators
-  addBox(recGroup, 0, 1.055, 0.29, 1.72, 0.065, 0.20, recBrassTrim);
-  const ledgeGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(1.82, 0.28, 0.08), {
+  addBox(recGroup, 0, 1.055, 0.27, 1.22, 0.065, 0.19, recBrassTrim);
+  const ledgeGeo = new THREE.ExtrudeGeometry(makeRoundedPlanShape(1.30, 0.26, 0.07), {
     depth: 0.045,
     bevelEnabled: true,
     bevelThickness: 0.008,
@@ -1748,7 +2381,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   });
   ledgeGeo.rotateX(-Math.PI * 0.5);
   const ledgeMesh = new THREE.Mesh(ledgeGeo, recMarbleMat);
-  ledgeMesh.position.set(0, 1.12, 0.29);
+  ledgeMesh.position.set(0, 1.12, 0.27);
   ledgeMesh.castShadow = true;
   ledgeMesh.receiveShadow = true;
   recGroup.add(ledgeMesh);
@@ -1766,8 +2399,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     g.textBaseline = "middle";
     g.fillText("RECEPTION", w * 0.5, h * 0.5 + 2);
   });
-  addBox(recGroup, 0, 0.48, 0.422, 1.38, 0.30, 0.025, cm.blackSteel, { cast: false });
-  addSignPlane(recGroup, 1.32, 0.26, recSignTex, 0, 0.63, 0.438, 0, true);
+  addBox(recGroup, 0, 0.48, 0.402, 1.02, 0.28, 0.025, cm.blackSteel, { cast: false });
+  addSignPlane(recGroup, 0.96, 0.24, recSignTex, 0, 0.62, 0.418, 0, true);
 
   // Receptionist workstation props (security monitor, keyboard, brass bell, bud vase, sign-in pad)
   const monStandMat = new THREE.MeshStandardMaterial({ color: "#2d323a", roughness: 0.35, metalness: 0.7 });
@@ -1783,83 +2416,61 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     }
   });
   const monScrMat = new THREE.MeshStandardMaterial({ map: secScrTex, emissiveMap: secScrTex, emissive: "#5ba8eb", emissiveIntensity: 0.55, roughness: 0.2 });
-  addBox(recGroup, -0.36, 1.055, -0.02, 0.16, 0.02, 0.14, monStandMat, { cast: false });
-  addBox(recGroup, -0.36, 1.075, 0.01, 0.045, 0.18, 0.035, monStandMat, { cast: false });
-  addBox(recGroup, -0.36, 1.18, -0.01, 0.52, 0.31, 0.028, cm.blackSteel);
-  addBox(recGroup, -0.36, 1.20, -0.026, 0.48, 0.27, 0.008, monScrMat, { cast: false });
-  addBox(recGroup, -0.36, 1.056, -0.22, 0.58, 0.008, 0.24, new THREE.MeshStandardMaterial({ color: "#2c3038", roughness: 0.92 }), { cast: false });
-  addBox(recGroup, -0.36, 1.064, -0.21, 0.34, 0.014, 0.11, new THREE.MeshStandardMaterial({ color: "#d7dbe0", roughness: 0.45 }), { cast: false });
+  addBox(recGroup, -0.26, 1.055, -0.02, 0.14, 0.02, 0.12, monStandMat, { cast: false });
+  addBox(recGroup, -0.26, 1.075, 0.01, 0.04, 0.17, 0.032, monStandMat, { cast: false });
+  addBox(recGroup, -0.26, 1.18, -0.01, 0.44, 0.28, 0.026, cm.blackSteel);
+  addBox(recGroup, -0.26, 1.20, -0.024, 0.40, 0.24, 0.008, monScrMat, { cast: false });
+  addBox(recGroup, -0.26, 1.056, -0.20, 0.48, 0.008, 0.22, new THREE.MeshStandardMaterial({ color: "#2c3038", roughness: 0.92 }), { cast: false });
+  addBox(recGroup, -0.26, 1.064, -0.19, 0.30, 0.014, 0.10, new THREE.MeshStandardMaterial({ color: "#d7dbe0", roughness: 0.45 }), { cast: false });
   // Brass bell & ceramic bud vase & angled sign-in pad
-  const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.072, 0.022, 16), cm.blackSteel);
-  bellBase.position.set(0.62, 1.186, 0.29);
+  const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.064, 0.02, 16), cm.blackSteel);
+  bellBase.position.set(0.44, 1.186, 0.27);
   recGroup.add(bellBase);
-  const bellDome = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), recBrassTrim);
-  bellDome.position.set(0.62, 1.195, 0.29);
+  const bellDome = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), recBrassTrim);
+  bellDome.position.set(0.44, 1.195, 0.27);
   recGroup.add(bellDome);
-  const bellBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.018, 10), recBrassTrim);
-  bellBtn.position.set(0.62, 1.256, 0.29);
+  const bellBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.016, 10), recBrassTrim);
+  bellBtn.position.set(0.44, 1.252, 0.27);
   recGroup.add(bellBtn);
-  const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.19, 12), new THREE.MeshStandardMaterial({ color: "#f6f5f0", roughness: 0.24 }));
-  vase.position.set(-0.68, 1.27, 0.29);
+  const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.056, 0.18, 12), new THREE.MeshStandardMaterial({ color: "#f6f5f0", roughness: 0.24 }));
+  vase.position.set(-0.48, 1.26, 0.27);
   recGroup.add(vase);
   const sprigMat = new THREE.MeshStandardMaterial({ color: "#4c8f58", roughness: 0.78 });
-  for (const [ox, oz, oy] of [[0, 0, 0.43], [0.035, 0.025, 0.40], [-0.035, -0.02, 0.41]]) {
-    const sprig = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), sprigMat);
-    sprig.position.set(-0.68 + ox, 1.0 + oy, 0.29 + oz);
+  for (const [ox, oz, oy] of [[0, 0, 0.42], [0.032, 0.022, 0.39], [-0.032, -0.018, 0.40]]) {
+    const sprig = new THREE.Mesh(new THREE.DodecahedronGeometry(0.04, 0), sprigMat);
+    sprig.position.set(-0.48 + ox, 1.0 + oy, 0.27 + oz);
     recGroup.add(sprig);
   }
-  const padStand = addBox(recGroup, 0.28, 1.186, 0.28, 0.24, 0.02, 0.18, new THREE.MeshStandardMaterial({ color: "#22262d", roughness: 0.35 }), { cast: false });
+  const padStand = addBox(recGroup, 0.18, 1.186, 0.26, 0.22, 0.02, 0.16, new THREE.MeshStandardMaterial({ color: "#22262d", roughness: 0.35 }), { cast: false });
   padStand.rotation.x = 0.22;
 
-  // Receptionist in crisp white dress shirt (matching photos) facing elevator doors (+Z local -> -X world)
-  addOfficeChair(recGroup, -0.44, -0.78, "#22252b", 0);
-  addPerson(recGroup, 0.16, -0.68, "#ebeef2", 0, { hairColor: "#1f1a18", pantsColor: "#1e2024" });
+  // Receptionist in crisp white dress shirt facing elevator doors (+Z local -> -X world)
+  addOfficeChair(recGroup, -0.32, -0.74, "#22252b", 0);
+  addPerson(recGroup, 0.14, -0.66, "#ebeef2", 0, { hairColor: "#1f1a18", pantsColor: "#1e2024" });
   root.add(recGroup);
 
   // Subtle recessed LED ceiling downlights in Reception Lobby (inside roofCapGroup so Orbit cutaway stays clean!)
   const recCeilY = WALL_H - 0.06;
-  for (const [lx, lz] of [
-    [px(476), pz(132)], [px(476), pz(192)], [px(538), pz(138)], [px(538), pz(212)],
-    [px(608), pz(140)], [px(608), pz(224)], [px(644), pz(268)],
+  for (const [wxL, wzL] of [
+    [6.0, -9.4], [8.5, -9.4], [6.0, -7.2], [8.5, -7.2], [6.8, -6.1],
   ]) {
+    const [lx, lz] = invF2(wxL, wzL);
     const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 10), cm.warmLed);
     dl.position.set(lx, recCeilY - 0.01, lz);
     roofCapGroup.add(dl);
   }
 
-  // Minimal waiting bench & low oak side table tucked against the fluted bronze south wall
-  const benchX = px(538);
-  const benchZ = pz(312) - 0.44;
-  const benchG = new THREE.Group();
-  benchG.position.set(benchX, 0.02, benchZ);
-  const benchFabric = new THREE.MeshStandardMaterial({ color: "#767b82", roughness: 0.92 });
-  const benchOak = new THREE.MeshStandardMaterial({ color: "#a88156", roughness: 0.62 });
-  for (const sx of [-0.94, 0, 0.94]) {
-    for (const sz of [-0.21, 0.21]) {
-      addBox(benchG, sx, 0, sz, 0.055, 0.34, 0.055, benchOak);
-    }
-  }
-  addBox(benchG, 0, 0.33, 0, 2.10, 0.055, 0.52, benchOak);
-  addBox(benchG, 0, 0.385, -0.02, 2.04, 0.12, 0.48, benchFabric);
-  addBox(benchG, 0, 0.505, 0.19, 2.04, 0.34, 0.11, benchFabric);
-  root.add(benchG);
-  addBox(root, px(598), 0.02, benchZ, 0.46, 0.44, 0.46, benchOak);
-  addBox(root, px(598), 0.46, benchZ, 0.22, 0.035, 0.16, new THREE.MeshStandardMaterial({ color: "#e8e3d9", roughness: 0.8 }), { rotY: 0.18, cast: false });
-  addPlant(root, px(646), pz(119), 0.92, "#e6e0d4");
-
-  colliders.push({ x: recDeskX, z: elevMidZ, hw: 0.5, hd: 1.42 });
-  colliders.push({ x: benchX, z: benchZ, hw: 1.1, hd: 0.32 });
-  colliders.push({ x: px(598), z: benchZ, hw: 0.28, hd: 0.28 });
+  colliders.push({ x: recDeskX, z: recDeskZ, hw: 0.48, hd: 0.98 });
   colliders.push({ x: crateX, z: crateZ, hw: 0.42, hd: 0.18 });
   interactives.push({
-    floor: 2, x: px(552), z: elevMidZ,
+    floor: 2, x: recDeskX - 0.85, z: recDeskZ,
     label: "Greet 2nd Floor Reception",
     message: "TechPack Group · Welcome! Straight ahead to Dressing Room, right to Open Studio, Conference & Kitchen.",
     soundKind: "chime",
   });
 
   // ── 3-bay dark-bronze glass lobby divider with frosted "TechPack MCS SOFTWARE GROUP" band ──
-  // Leaves the northernmost bay (z = -8.46 .. -7.45) completely open for effortless corridor access!
+  // Leaves wide corridor opening on East side (wx = 7.55..9.81) connecting Lift Lobby straight into Dressing Room, Tea Room & Open Office!
   const divBronzeMat = new THREE.MeshStandardMaterial({ color: "#332820", roughness: 0.34, metalness: 0.72 });
   const divGlassMat = new THREE.MeshPhysicalMaterial({
     color: "#eef4f0",
@@ -1870,11 +2481,9 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     depthWrite: false,
   });
   const makeTechPackBandTex = () => makeSignTexture(512, 256, (g, w, h) => {
-    // Semi-frosted translucent glass band with crisp TechPack X-star mark + wordmark
     g.fillStyle = "rgba(222,226,222,0.74)";
     g.fillRect(0, 0, w, h);
     g.fillStyle = "#2b3036";
-    // Geometric X-star mark matching _74d8428d.jpg
     const drawLogoUnit = (cxL, cyL) => {
       g.save();
       g.translate(cxL, cyL);
@@ -1913,8 +2522,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   });
   const divX = px(666);
   const divH = WALL_H * 0.85;
-  const divZStart = pz(248); // Open doorway gap from pz(215) to pz(248) = 1.03 m wide!
-  const divZEnd = pz(312);
+  const [, divZStart] = invF2(7.55, -5.58);
+  const divZEnd = lzShaftW;
   const divSpan = divZEnd - divZStart;
   addBox(root, divX, 0.02, (divZStart + divZEnd) * 0.5, 0.032, divH - 0.1, divSpan, divGlassMat, { cast: false });
   addBox(root, divX, divH - 0.04, (divZStart + divZEnd) * 0.5, 0.068, 0.07, divSpan, divBronzeMat, { cast: false });
@@ -2611,10 +3220,12 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   };
 
   // Black ergonomic mesh swivel chair (5-star base, slim armrests, high backrest + headrest)
+  // Scaled inversely to compensate for Floor 2's ~1.30x root XZ scaling so chair proportions match Floor 14
   const addMeshOfficeChair = (parent, x, z, rotY = 0) => {
     const g = new THREE.Group();
     g.position.set(x, 0.02, z);
     g.rotation.y = rotY;
+    g.scale.set(0.77, 0.96, 0.77);
     const meshMat = new THREE.MeshStandardMaterial({ color: "#22252b", roughness: 0.78 });
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.40, 8), f2WireMat);
     stem.position.y = 0.22;
@@ -2728,6 +3339,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       const pg = new THREE.Group();
       pg.position.set(pxL, 0.76, pzL);
       pg.rotation.y = rotL;
+      pg.scale.set(0.78, 0.95, 0.78);
       // Primary monitor + optional second monitor/laptop
       addBox(pg, -0.06, 0, 0.02, 0.14, 0.016, 0.11, monM, { cast: false });
       addBox(pg, -0.06, 0.016, 0.04, 0.035, 0.16, 0.025, monM, { cast: false });
@@ -2751,51 +3363,51 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     };
 
     if (horizontal) {
-      addBox(g, 0, 0.76, 0, w - 0.16, 0.31, 0.018, f2SmokedGlassMat, { cast: false });
+      addBox(g, 0, 0.76, 0, w - 0.14, 0.30, 0.018, f2SmokedGlassMat, { cast: false });
       for (let i = 0; i < seatsA; i++) {
         const sx = -w * 0.5 + ((i + 0.5) / seatsA) * w;
-        addDeskProps(sx, -0.18, 0, i);
-        addMeshOfficeChair(g, sx, -d * 0.5 - 0.32, 0);
+        addDeskProps(sx, -0.17, 0, i);
+        addMeshOfficeChair(g, sx, -d * 0.5 - 0.21, 0);
       }
       for (let i = 0; i < seatsB; i++) {
         const sx = -w * 0.5 + ((i + 0.5) / seatsB) * w;
-        addDeskProps(sx, 0.18, Math.PI, i + 3);
-        addMeshOfficeChair(g, sx, d * 0.5 + 0.32, Math.PI);
+        addDeskProps(sx, 0.17, Math.PI, i + 3);
+        addMeshOfficeChair(g, sx, d * 0.5 + 0.21, Math.PI);
       }
     } else {
-      addBox(g, 0, 0.76, 0, 0.018, 0.31, d - 0.16, f2SmokedGlassMat, { cast: false });
+      addBox(g, 0, 0.76, 0, 0.018, 0.30, d - 0.14, f2SmokedGlassMat, { cast: false });
       for (let i = 0; i < seatsA; i++) {
         const sz = -d * 0.5 + ((i + 0.5) / seatsA) * d;
-        addDeskProps(-0.18, sz, Math.PI * 0.5, i);
-        addMeshOfficeChair(g, -w * 0.5 - 0.32, sz, Math.PI * 0.5);
+        addDeskProps(-0.17, sz, Math.PI * 0.5, i);
+        addMeshOfficeChair(g, -w * 0.5 - 0.21, sz, Math.PI * 0.5);
       }
       for (let i = 0; i < seatsB; i++) {
         const sz = -d * 0.5 + ((i + 0.5) / seatsB) * d;
-        addDeskProps(0.18, sz, -Math.PI * 0.5, i + 3);
-        addMeshOfficeChair(g, w * 0.5 + 0.32, sz, -Math.PI * 0.5);
+        addDeskProps(0.17, sz, -Math.PI * 0.5, i + 3);
+        addMeshOfficeChair(g, w * 0.5 + 0.21, sz, -Math.PI * 0.5);
       }
     }
     // Warm-greige suspended rectangular linear pendant bar hovering cleanly above the desk row
-    const barLen = horizontal ? w * 0.88 : d * 0.88;
-    const barW = horizontal ? barLen : 0.075;
-    const barD = horizontal ? 0.075 : barLen;
-    addBox(g, 0, 2.58, 0, barW, 0.085, barD, f2LinearBodyMat, { cast: false });
-    addBox(g, 0, 2.566, 0, horizontal ? barLen * 0.96 : 0.05, 0.016, horizontal ? 0.05 : barLen * 0.96, cm.warmLed, { cast: false });
+    const barLen = horizontal ? w * 0.86 : d * 0.86;
+    const barW = horizontal ? barLen : 0.07;
+    const barD = horizontal ? 0.07 : barLen;
+    addBox(g, 0, 2.66, 0, barW, 0.065, barD, f2LinearBodyMat, { cast: false });
+    addBox(g, 0, 2.648, 0, horizontal ? barLen * 0.96 : 0.045, 0.016, horizontal ? 0.045 : barLen * 0.96, cm.warmLed, { cast: false });
     for (const s of [-0.36, 0.36]) {
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, WALL_H - 2.66, 5), f2ChromeMat);
-      cord.position.set(horizontal ? barLen * s : 0, 2.66 + (WALL_H - 2.66) * 0.5, horizontal ? 0 : barLen * s);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, WALL_H - 2.72, 5), f2ChromeMat);
+      cord.position.set(horizontal ? barLen * s : 0, 2.72 + (WALL_H - 2.72) * 0.5, horizontal ? 0 : barLen * s);
       g.add(cord);
     }
     root.add(g);
     return g;
   };
 
-  // ── Conference / Meeting Room (matches viber_image_2026-12-11_15-40-48-046_450c6da2.jpg & 2nd_floor_plan.jpg) ──
+  // ── Conference / Meeting Room (right-sized to match actual floor plan & red reference curve) ──
   {
     const cfX0 = px(667); // -3.78 m
-    const cfX1 = px(952); // +5.13 m
-    const cfZ0 = pz(292); // -6.06 m
-    const cfZ1 = pz(433); // -1.65 m
+    const cfX1 = px(884); // +3.01 m (trimmed cleanly inward per red reference curve)
+    const cfZ0 = pz(292); // -6.06 m (flush with shortened Reception desk)
+    const cfZ1 = pz(394); // -2.87 m (reduced depth to match floor plan proportions)
     const cfWallMat = new THREE.MeshStandardMaterial({ color: "#e6dfd3", roughness: 0.88, metalness: 0.0 });
     const cfBaseboardMat = new THREE.MeshStandardMaterial({ color: "#cfc6b8", roughness: 0.72, metalness: 0.04 });
     const cfTallGlassMat = new THREE.MeshPhysicalMaterial({
@@ -2829,17 +3441,17 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     };
 
     // North 3-tier dark-bronze glass partition (leaving east side open for entrance walkway)
-    addF2GlassSeg(cfX0, cfZ0, px(918), cfZ0, f2PartH, true);
+    addF2GlassSeg(cfX0, cfZ0, px(856), cfZ0, f2PartH, true);
 
     // West solid warm-cream wall spanning down to curve entry (holds TV + wood backing panel)
-    addWallSeg(root, cfX0, cfZ0, cfX0, pz(356), f2PartH, wallThick, cfWallMat, { colliders });
+    const arcZJoin = pz(340);
+    addWallSeg(root, cfX0, cfZ0, cfX0, arcZJoin, f2PartH, wallThick, cfWallMat, { colliders });
 
-    // South front facade coordinate breaks (matching photo: curved left corner → tall pane → solid cream sofa wall → tall pane → curved right corner)
-    const winL0X = -2.85;
-    const winL1X = -1.25;
-    const winR0X = 2.75;
-    const winR1X = 4.10;
-    const arcZJoin = pz(356);
+    // South front facade coordinate breaks (curved left corner → tall pane → solid cream sofa wall → tall pane → curved right corner)
+    const winL0X = -2.95;
+    const winL1X = -1.65;
+    const winR0X = 1.25;
+    const winR1X = 2.28;
 
     // Smooth curved solid cream west return from (cfX0, arcZJoin) to (winL0X, cfZ1)
     const westCurvePts = [];
@@ -2881,36 +3493,35 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       addWallSeg(root, eastCurvePts[i][0], eastCurvePts[i][1], eastCurvePts[i + 1][0], eastCurvePts[i + 1][1], f2PartH, wallThick, cfWallMat);
     }
 
-    // Modular 3-section orange conference table (#e07b39) with matte-black steel legs
-    const tbX = px(811);
-    const tbZ = pz(360);
-    const tbW = 4.65;
-    const tbD = 0.96;
+    // Modular 3-section orange conference table (#e07b39) proportioned cleanly inside the right-sized room
+    const tbX = (cfX0 + cfX1) * 0.5 - 0.12;
+    const tbZ = (cfZ0 + cfZ1) * 0.5;
+    const tbW = 3.55;
+    const tbD = 0.84;
     const orangeTopMat = new THREE.MeshStandardMaterial({ color: "#df7935", roughness: 0.38, metalness: 0.03 });
     addBox(root, tbX, 0.72, tbZ, tbW, 0.048, tbD, orangeTopMat);
     for (const sx of [-tbW / 6, tbW / 6]) {
       addBox(root, tbX + sx, 0.768, tbZ, 0.015, 0.008, tbD - 0.04, f2WireMat, { cast: false });
     }
-    for (const gx of [-1.45, 0, 1.45]) {
-      addBox(root, tbX + gx, 0.768, tbZ, 0.24, 0.012, 0.11, f2WireMat, { cast: false });
+    for (const gx of [-1.12, 0, 1.12]) {
+      addBox(root, tbX + gx, 0.768, tbZ, 0.20, 0.012, 0.10, f2WireMat, { cast: false });
     }
-    for (const lx of [-2.05, 0, 2.05]) {
-      for (const lz of [-0.36, 0.36]) {
-        addBox(root, tbX + lx, 0.02, tbZ + lz, 0.055, 0.70, 0.055, f2WireMat);
+    for (const lx of [-1.56, 0, 1.56]) {
+      for (const lz of [-0.31, 0.31]) {
+        addBox(root, tbX + lx, 0.02, tbZ + lz, 0.05, 0.70, 0.05, f2WireMat);
       }
     }
-    // 6 black ergonomic mesh chairs inside around the orange conference table (3N + 3S)
-    for (let i = 0; i < 3; i++) {
-      const sx = px(730 + i * 80);
-      addMeshOfficeChair(root, sx, pz(325), 0);
-      addMeshOfficeChair(root, sx, pz(395), Math.PI);
+    // 6 black ergonomic mesh chairs tucked snugly around the orange conference table (3N + 3S)
+    for (const dxC of [-1.12, 0, 1.12]) {
+      addMeshOfficeChair(root, tbX + dxC, tbZ - 0.64, 0);
+      addMeshOfficeChair(root, tbX + dxC, tbZ + 0.64, Math.PI);
     }
 
     // Wall-mounted TV centered on warm wood backing panel on the solid west wall
-    addBox(root, px(674), 1.02, pz(360), 0.10, 1.38, 1.35, cm.wallWood);
-    addBox(root, px(677), 1.15, pz(360), 0.045, 0.92, 1.24, new THREE.MeshStandardMaterial({ color: "#12151c", roughness: 0.18, metalness: 0.35 }));
-    // Elongated acoustic felt pill pendant hanging over the orange table
-    addAcousticPillPendant(tbX, tbZ, 2.34, 1.65, 0);
+    addBox(root, cfX0 + 0.22, 1.02, tbZ, 0.10, 1.32, 1.25, cm.wallWood);
+    addBox(root, cfX0 + 0.30, 1.14, tbZ, 0.045, 0.86, 1.14, new THREE.MeshStandardMaterial({ color: "#12151c", roughness: 0.18, metalness: 0.35 }));
+    // Elongated acoustic felt pill pendant hovering proportionally over the orange table
+    addAcousticPillPendant(tbX, tbZ, 2.38, 1.28, 0);
 
     // ── Two plush pale ice-blue/grey armless lounge sofas + rounded-triangle coffee table + flanking plants ──
     const sofaFabricMat = new THREE.MeshStandardMaterial({ color: "#a4b5be", roughness: 0.94, metalness: 0.0 });
@@ -2989,10 +3600,10 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       root.add(g);
     };
 
-    const sofaZ = cfZ1 + 0.56; // Flush in front of solid center cream drywall (~ -1.09 m)
-    const sofaMidX = (winL1X + winR0X) * 0.5; // +0.75 m
-    addPlushLoungeSofa(sofaMidX - 0.86, sofaZ, 0.06);
-    addPlushLoungeSofa(sofaMidX + 0.86, sofaZ, -0.06);
+    const sofaZ = cfZ1 + 0.50; // Flush in front of tighter solid center cream drywall
+    const sofaMidX = (winL1X + winR0X) * 0.5;
+    addPlushLoungeSofa(sofaMidX - 0.76, sofaZ, 0.06);
+    addPlushLoungeSofa(sofaMidX + 0.76, sofaZ, -0.06);
 
     // Small white rounded-triangle side table tucked between the two sofas w/ slender black angled legs & book prop
     const triX = sofaMidX;
@@ -3020,10 +3631,10 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     addBox(root, triX - 0.04, 0.394, triZ + 0.01, 0.17, 0.038, 0.12, new THREE.MeshStandardMaterial({ color: "#9c2f2f", roughness: 0.72 }), { rotY: 0.18, cast: false });
     addBox(root, triX - 0.04, 0.432, triZ + 0.01, 0.15, 0.026, 0.10, new THREE.MeshStandardMaterial({ color: "#e8e4dc", roughness: 0.8 }), { rotY: 0.08, cast: false });
 
-    // Flanking indoor potted leafy plants matching reference photo: pair on left of left window, lush planter on right of right sofa
-    addPlant(root, -3.30, cfZ1 + 0.40, 1.32, "#63686e");
-    addPlant(root, -2.86, cfZ1 + 0.56, 0.92, "#35393f");
-    addPlant(root, sofaMidX + 1.82, cfZ1 + 0.52, 1.24, "#3b4046");
+    // Flanking indoor potted leafy plants pulled inward cleanly with the resized Conference Room
+    addPlant(root, -3.35, cfZ1 + 0.38, 1.24, "#63686e");
+    addPlant(root, -2.92, cfZ1 + 0.52, 0.88, "#35393f");
+    addPlant(root, sofaMidX + 1.56, cfZ1 + 0.48, 1.18, "#3b4046");
 
     // Ceiling AC cassette & recessed LEDs inside roofCapGroup
     addBox(roofCapGroup, tbX, WALL_H - 0.06, tbZ, 0.86, 0.05, 0.86, f2WhiteMat, { cast: false });
@@ -3041,19 +3652,21 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   // ── Meeting Rooms 1 & 2 (East 3-tier dark-bronze glass, pivot doors, Eames chairs & dimpled felt pendants) ──
   {
     const mrX = px(1022);
+    const mr2WallX = px(988);
     // West glass facade split with clear inward-pivoting frameless doors for MR1 & MR2
     addF2GlassSeg(mrX, pz(103), mrX, pz(202), f2PartH, true);
     addF2PivotGlassDoor(mrX, pz(218), (236 - 202) * K2 * S, Math.PI * 0.5, -0.58);
-    addF2GlassSeg(mrX, pz(236), mrX, pz(264), f2PartH, true);
-    addF2PivotGlassDoor(mrX, pz(280), (298 - 264) * K2 * S, Math.PI * 0.5, -0.58);
-    addF2GlassSeg(mrX, pz(298), mrX, pz(365), f2PartH, true);
+    addF2GlassSeg(mrX, pz(236), mrX, pz(255), f2PartH, true);
+    addF2GlassSeg(mr2WallX, pz(255), mr2WallX, pz(266), f2PartH, true);
+    addF2PivotGlassDoor(mr2WallX, pz(282), (298 - 266) * K2 * S, Math.PI * 0.5, -0.58);
+    addF2GlassSeg(mr2WallX, pz(298), mr2WallX, pz(365), f2PartH, true);
     // Divider glass wall between MR1 & MR2 meeting the angled front glass cleanly
-    addF2GlassSeg(mrX, pz(255), lxFrontAt(pz(255)) - 0.06, pz(255), f2PartH, true);
+    addF2GlassSeg(mr2WallX, pz(255), lxFrontAt(pz(255)) - 0.06, pz(255), f2PartH, true);
     // End wall closing MR2 south side flush to the angled front glass
-    addWallSeg(root, mrX, pz(365), lxFrontAt(pz(365)) - 0.06, pz(365), f2PartH, 0.14, cm.wallSoft, { colliders });
-    addBox(root, px(1068), 1.06, pz(361), 2.55, 1.05, 0.02, f2OliveFilmMat, { cast: false });
-    addBox(root, px(1066), 0.18, pz(360.5), 0.42, 0.56, 0.025, new THREE.MeshStandardMaterial({ color: "#e8e4dc", roughness: 0.55 }), { cast: false });
-    addBox(root, px(1066), 0.84, pz(360.5), 0.09, 0.09, 0.025, new THREE.MeshStandardMaterial({ color: "#807e79", roughness: 0.45 }), { cast: false });
+    addWallSeg(root, mr2WallX, pz(365), lxFrontAt(pz(365)) - 0.06, pz(365), f2PartH, 0.14, cm.wallSoft, { colliders });
+    addBox(root, px(1024), 1.06, pz(361), 2.15, 1.05, 0.02, f2OliveFilmMat, { cast: false });
+    addBox(root, px(1022), 0.18, pz(360.5), 0.42, 0.56, 0.025, new THREE.MeshStandardMaterial({ color: "#e8e4dc", roughness: 0.55 }), { cast: false });
+    addBox(root, px(1022), 0.84, pz(360.5), 0.09, 0.09, 0.025, new THREE.MeshStandardMaterial({ color: "#807e79", roughness: 0.45 }), { cast: false });
     // Frosted olive-champagne band along north interior wall of MR1 (_f61b31fa.jpg)
     addBox(root, px(1088), 1.06, pz(108.5), 3.6, 1.02, 0.02, f2OliveFilmMat, { cast: false });
 
@@ -3066,7 +3679,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     addAcousticPillPendant(mr1X, mr1Z, 2.24, 1.08, 0);
 
     // Meeting Room 2 interior (_1a310ee0.jpg): round white table + navy/grey Eames chairs + black cantilever guest chair + TV + radiator + felt pill pendant
-    const mr2X = px(1078);
+    const mr2X = px(1038);
     const mr2Z = pz(306);
     addF2MeetingTable(mr2X, mr2Z, [[0.9, "#223f6e"], [2.7, "#5e656d"], [4.6, "#223f6e"]], { hasCantilever: true });
     addBox(root, mr2X, 1.22, pz(260), 1.32, 0.76, 0.055, new THREE.MeshStandardMaterial({ color: "#12151a", roughness: 0.16, metalness: 0.35 }));
@@ -3084,38 +3697,53 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     }
   }
 
-  // ── Open Office: exact desk plan from 2nd_floor_plan.jpg with oak tops, splayed black legs, smoked dividers & greige linear pendants ──
-  for (const [x0, y0, x1, y1, sA, sB] of [
-    [470, 372, 622, 405, 3, 3],
-    [470, 460, 622, 477, 3, 0],
-    [470, 532, 622, 565, 3, 3],
-    [470, 620, 622, 653, 3, 3],
-    [470, 708, 571, 741, 2, 2],
-    [569, 795, 671, 828, 2, 2],
+  // ── Open Office: Floor-14-proportioned ergonomic desk runs (~1.38 m/seat, 1.24 m double-sided depth) ──
+  // North-side 6 horizontal rows evenly spaced at 2.97 m center-to-center (~0.72 m clear chair-to-chair aisles)
+  const seatWorldW = 1.38;
+  const deskWorldD = 1.24;
+  const hDeskD = deskWorldD / F2_LOCAL_SZ;
+  for (const [cxRaw, cyRaw, sA, sB] of [
+    [535, 446, 4, 4], // Row 1: 8 desks (4+4) — comfortable aisle from NE bean bags & Row 2
+    [535, 520, 4, 4], // Row 2: 8 desks (4+4)
+    [518, 594, 3, 3], // Row 3: 6 desks (3+3)
+    [518, 668, 3, 3], // Row 4: 6 desks (3+3)
+    [502, 742, 2, 2], // Row 5: 4 desks (2+2)
+    [546, 816, 2, 2], // Row 6: 4 desks (2+2) — centered cleanly before West window & clear of blue-line wall
   ]) {
-    const cxD = px((x0 + x1) * 0.5);
-    const czD = pz((y0 + y1) * 0.5);
-    const wD = (x1 - x0) * K2 * S;
-    const dD = (y1 - y0) * K2 * S;
-    addFloor2DeskRun(cxD, czD, wD, dD, sA, sB, { horizontal: true });
-    colliders.push({ x: cxD, z: czD, hw: wD * 0.5, hd: dD * 0.5 + 0.1 });
+    const cxD = px(cxRaw);
+    const czD = pz(cyRaw);
+    const bays = Math.max(sA, sB);
+    const wD = (bays * seatWorldW) / F2_LOCAL_SX;
+    addFloor2DeskRun(cxD, czD, wD, hDeskD, sA, sB, { horizontal: true });
+    colliders.push({ x: cxD, z: czD, hw: wD * 0.5, hd: hDeskD * 0.5 + 0.08 });
   }
-  for (const [x0, y0, x1, y1] of [[738, 577, 773, 730], [847, 527, 880, 730]]) {
-    const cxD = px((x0 + x1) * 0.5);
-    const czD = pz((y0 + y1) * 0.5);
-    const wD = (x1 - x0) * K2 * S;
-    const dD = (y1 - y0) * K2 * S;
-    addFloor2DeskRun(cxD, czD, wD, dD, 3, 3, { horizontal: false });
-    f2Colliders.push({ x: cxD, z: czD, hw: wD * 0.5 + 0.1, hd: dD * 0.5 });
+  // Two central vertical runs moved farther back toward North (blue arrows) + front central run expanded to 8 seats (grey)
+  const vDeskW = deskWorldD / F2_LOCAL_SX;
+  for (const [cxRaw, cyRaw, sA, sB] of [
+    [704, 636, 3, 3], // Back central run: 6 desks (3+3)
+    [784, 616, 4, 4], // Front central run: 8 desks (4+4, extended right per grey marking)
+  ]) {
+    const cxD = px(cxRaw);
+    const czD = pz(cyRaw);
+    const bays = Math.max(sA, sB);
+    const dD = (bays * seatWorldW) / F2_LOCAL_SZ;
+    addFloor2DeskRun(cxD, czD, vDeskW, dD, sA, sB, { horizontal: false });
+    f2Colliders.push({ x: cxD, z: czD, hw: vDeskW * 0.5 + 0.08, hd: dD * 0.5 });
   }
-  addFloor2DeskRun(px(1058), pz(448), 0.95, 3.1, 3, 3, { horizontal: false, rotY: -0.12 });
-  addFloor2DeskRun(px(1024), pz(620), 0.95, 2.4, 2, 2, { horizontal: false, rotY: 0 });
+  // Angled South window-side open-office desk runs (6 + 6 desks) set cleanly inside the 21.35° South glass with >1.4 m window clearance
+  const angDeskW = deskWorldD / F2_LOCAL_SX;
+  const angDeskL = (3 * 1.37) / F2_LOCAL_SZ;
+  addFloor2DeskRun(px(954), pz(448), angDeskW, angDeskL, 3, 3, { horizontal: false, rotY: -0.36 });
+  f2Colliders.push({ x: px(954), z: pz(448), hw: 0.72, hd: angDeskL * 0.48 });
+  addFloor2DeskRun(px(896), pz(616), angDeskW, angDeskL, 3, 3, { horizontal: false, rotY: -0.36 });
+  f2Colliders.push({ x: px(896), z: pz(616), hw: 0.72, hd: angDeskL * 0.48 });
 
-  // Two plush grey bean bags replacing the armchairs, side table, and flanking plants
-  const addGreyBeanBag = (bx, bz, rotY = 0, shade = "#7d848b") => {
+  // Plush grey bean bags: 2 positioned comfortably inside NE corner below Reception wall + 1 in NW corner
+  const addGreyBeanBag = (bx, bz, rotY = 0, shade = "#7d848b", scale = 1.0) => {
     const g = new THREE.Group();
     g.position.set(bx, 0.02, bz);
     g.rotation.y = rotY;
+    g.scale.setScalar(scale);
     const mat = new THREE.MeshStandardMaterial({ color: shade, roughness: 0.94, metalness: 0.0 });
     const seamMat = new THREE.MeshStandardMaterial({ color: "#5c6269", roughness: 0.96, metalness: 0.0 });
 
@@ -3145,285 +3773,35 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
 
     root.add(g);
   };
-  addGreyBeanBag(px(516), pz(328), 0.16, "#7f868d");
-  addGreyBeanBag(px(582), pz(328), -0.16, "#727980");
+  addGreyBeanBag(px(506), pz(394), 0.16, "#7f868d", 0.85);
+  addGreyBeanBag(px(566), pz(394), -0.16, "#727980", 0.85);
+  addGreyBeanBag(px(482), pz(842), 0.55, "#787f86", 0.90);
 
-  // Larger royal blue bean bag next to PP055 locker
-  const blueBag = addBeanBag(root, px(496), pz(822), "#2f68d4");
-  if (blueBag) {
-    blueBag.scale.multiplyScalar(1.22);
-    blueBag.position.y = 0.24 * 1.22;
+  // North-wall PP055 smart parcel locker (nudged cleanly clear of Row 5 & North window)
+  addPPBoxLocker(root, px(458), pz(798), Math.PI * 0.5, "PP055", colliders, { scaleXZ: 0.80, scaleY: 0.96 });
+  // Designated purple-marked PPbox smart parcel locker beside the south structural column facing into the open office
+  addPPBoxLocker(root, px(906), pz(538), -Math.PI * 0.5, "PP056", colliders, { scaleXZ: 0.80, scaleY: 0.96 });
+
+  // Two black-marked open-office vertical structural columns + perimeter facade columns
+  // Black Column #1 (center-left open office, holds pink-surround bristle dartboard & vertical cord)
+  addBox(root, px(704), 0.02, pz(504), 0.72, WALL_H, 0.72, cm.wallCream);
+  f2Colliders.push({ x: px(704), z: pz(504), hw: 0.40, hd: 0.40 });
+
+  // Black Column #2 (center-right open office, between upper & lower angled window desk runs, aligned to TOWER_ARCH [-2.19, 5.47])
+  const [col2Lx, col2Lz] = invF2(-2.19, 5.47);
+  addBox(root, col2Lx, 0.02, col2Lz, 0.72, WALL_H, 0.72, cm.wallCream);
+  f2Colliders.push({ x: col2Lx, z: col2Lz, hw: 0.40, hd: 0.40 });
+
+  // Perimeter facade structural columns aligned to TOWER_ARCH
+  for (const [cwx, cwz] of [
+    [-8.59, 2.72],
+    [4.71, 7.86],
+    [13.55, 11.53],
+    [-15.0, -5.99],
+  ]) {
+    const [clx, clz] = invF2(cwx, cwz);
+    addBox(root, clx, 0.02, clz, 0.56, WALL_H, 0.56, cm.wallCream);
   }
-
-  // PP055 PickPack Group smart parcel locker (faithful to uploaded reference photo image_b8cce611.png)
-  {
-    const ppX = px(456);
-    const ppZ = pz(782);
-    const ppW = 1.06;
-    const ppH = 1.96;
-    const ppD = 0.54;
-    const frameT = 0.032;
-    const bayW = 0.105; // Narrow recessed central service/wiring bay
-    const colW = (ppW - frameT * 2 - bayW) * 0.5;
-    const innerH = ppH - frameT * 2;
-    const leftCX = -bayW * 0.5 - colW * 0.5;
-    const rightCX = bayW * 0.5 + colW * 0.5;
-    const frontZ = ppD * 0.5;
-
-    const ppG = new THREE.Group();
-    ppG.position.set(ppX, 0.02, ppZ);
-    ppG.rotation.y = Math.PI * 0.5; // Local +Z faces +X (East into open office); -X left, +X right
-
-    const ppBlue = new THREE.MeshStandardMaterial({ color: "#2d68ab", roughness: 0.48, metalness: 0.22 });
-    const ppFrameBlue = new THREE.MeshStandardMaterial({ color: "#255894", roughness: 0.5, metalness: 0.24 });
-    const ppSeamMat = new THREE.MeshStandardMaterial({ color: "#15365e", roughness: 0.65 });
-    const ppCavityMat = new THREE.MeshStandardMaterial({ color: "#0d1014", roughness: 0.92, metalness: 0.05 });
-    const ppBlackMat = new THREE.MeshStandardMaterial({ color: "#1b1d21", roughness: 0.46, metalness: 0.28 });
-    const ppSilverMat = new THREE.MeshStandardMaterial({ color: "#c4cbd2", roughness: 0.24, metalness: 0.85 });
-    const ppWhiteMat = new THREE.MeshStandardMaterial({ color: "#f0f2f4", roughness: 0.4 });
-
-    // Solid outer cabinet chassis behind the open wiring bay
-    const backD = ppD - 0.18;
-    addBox(ppG, 0, 0, -ppD * 0.5 + backD * 0.5, ppW, ppH, backD, ppBlue);
-    // Left & right solid column bodies flanking the recessed center bay
-    addBox(ppG, -bayW * 0.5 - colW * 0.5 - frameT * 0.5, 0, 0, colW + frameT, ppH, ppD, ppBlue);
-    addBox(ppG, bayW * 0.5 + colW * 0.5 + frameT * 0.5, 0, 0, colW + frameT, ppH, ppD, ppBlue);
-    // Top cap & bottom plinth rail spanning full width across the bay opening
-    addBox(ppG, 0, ppH - frameT, 0, ppW, frameT, ppD + 0.008, ppFrameBlue);
-    addBox(ppG, 0, 0, 0, ppW, frameT + 0.012, ppD + 0.008, ppFrameBlue);
-    // Dark recessed interior walls of the central open wiring bay
-    addBox(ppG, 0, frameT, frontZ - 0.175, bayW - 0.004, innerH - 0.01, 0.018, ppCavityMat, { cast: false });
-    // Tiny mounting screw dots along the bottom plinth
-    for (const sx of [-ppW * 0.42, -ppW * 0.16, ppW * 0.42]) {
-      addBox(ppG, sx, 0.018, frontZ + 0.006, 0.012, 0.01, 0.004, ppBlackMat, { cast: false });
-    }
-
-    // Horizontal blue structural cross-brace mid-way inside the central wiring bay
-    addBox(ppG, 0, frameT + innerH * 0.52, frontZ - 0.055, bayW - 0.004, 0.026, 0.03, ppFrameBlue, { cast: false });
-
-    // Exposed green PCB controller board + glowing red/green status LEDs inside upper bay
-    const pcbY = frameT + innerH * 0.72;
-    addBox(ppG, 0, pcbY, frontZ - 0.155, bayW * 0.78, 0.17, 0.02, new THREE.MeshStandardMaterial({ color: "#1c3322", roughness: 0.7 }), { cast: false });
-    addBox(ppG, -0.015, pcbY + 0.11, frontZ - 0.142, 0.024, 0.032, 0.014, ppSilverMat, { cast: false });
-    addBox(ppG, 0.018, pcbY + 0.05, frontZ - 0.14, 0.012, 0.012, 0.008, new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2d20", emissiveIntensity: 1.8 }), { cast: false });
-    addBox(ppG, -0.012, pcbY + 0.04, frontZ - 0.14, 0.010, 0.010, 0.008, new THREE.MeshStandardMaterial({ color: "#34c759", emissive: "#28c74f", emissiveIntensity: 1.5 }), { cast: false });
-
-    // Multi-strand vertical wiring harness cables snaking down the dark center bay
-    const wireColors = ["#14161a", "#2b2f36", "#5e2220", "#8a754c", "#191c22"];
-    for (let wi = 0; wi < 6; wi++) {
-      const wx = -0.032 + (wi / 5) * 0.064;
-      const wz = frontZ - 0.12 - (wi % 2) * 0.022;
-      const pts = [
-        new THREE.Vector3(wx, frameT + innerH * 0.76, wz),
-        new THREE.Vector3(wx + (wi % 2 ? 0.012 : -0.012), frameT + innerH * 0.56, wz + 0.015),
-        new THREE.Vector3(wx * 0.7, frameT + innerH * 0.34, wz),
-        new THREE.Vector3(wx + (wi % 2 ? -0.01 : 0.01), frameT + innerH * 0.12, wz + 0.012),
-        new THREE.Vector3(wx * 0.5, frameT + 0.02, wz - 0.01),
-      ];
-      const wGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0045, 5, false);
-      const wMesh = new THREE.Mesh(wGeo, new THREE.MeshStandardMaterial({ color: wireColors[wi % wireColors.length], roughness: 0.75 }));
-      ppG.add(wMesh);
-    }
-
-    // Left column: 10 asymmetric stacked parcel doors matching photo proportions (top → bottom)
-    const leftFracs = [0.195, 0.095, 0.062, 0.062, 0.062, 0.062, 0.115, 0.115, 0.116, 0.116];
-    let curY = ppH - frameT;
-    leftFracs.forEach((f, idx) => {
-      const dh = innerH * f;
-      const doorY = curY - dh;
-      // Slightly raised individual door panel w/ crisp dark perimeter shadow reveal
-      addBox(ppG, leftCX, doorY + 0.003, frontZ + 0.004, colW - 0.008, dh - 0.006, 0.012, ppBlue, { cast: false });
-      addBox(ppG, leftCX, doorY, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
-      // Tiny white corner label stickers visible on short doors #3 (left) & #4 (right)
-      if (idx === 2) addBox(ppG, leftCX - colW * 0.44, doorY + dh - 0.022, frontZ + 0.012, 0.016, 0.018, 0.004, ppWhiteMat, { cast: false });
-      if (idx === 3) addBox(ppG, leftCX + colW * 0.44, doorY + dh - 0.022, frontZ + 0.012, 0.016, 0.018, 0.004, ppWhiteMat, { cast: false });
-      curY = doorY;
-    });
-    // Vertical crisp reveal borders flanking left & right column inner edges
-    addBox(ppG, -bayW * 0.5 - colW - 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
-    addBox(ppG, -bayW * 0.5 + 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
-    addBox(ppG, bayW * 0.5 - 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
-    addBox(ppG, bayW * 0.5 + colW + 0.002, frameT, frontZ + 0.002, 0.006, innerH, 0.01, ppSeamMat, { cast: false });
-
-    // Right column top large door (~19.5% matching left #1)
-    let rCurY = ppH - frameT;
-    const rTopH = innerH * 0.195;
-    addBox(ppG, rightCX, rCurY - rTopH + 0.003, frontZ + 0.004, colW - 0.008, rTopH - 0.006, 0.012, ppBlue, { cast: false });
-    addBox(ppG, rightCX, rCurY - rTopH, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
-    rCurY -= rTopH;
-
-    // Right column kiosk control panel (~37.5% height)
-    const kioskH = innerH * 0.375;
-    const kioskY0 = rCurY - kioskH;
-    addBox(ppG, rightCX, kioskY0 + 0.003, frontZ + 0.004, colW - 0.008, kioskH - 0.006, 0.012, ppBlue, { cast: false });
-    addBox(ppG, rightCX, kioskY0, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
-
-    // Speaker dot grilles + barcode scanner + key lock below screen
-    const botRowY = kioskY0 + 0.048;
-    const keyLock = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.014, 12), ppBlackMat);
-    keyLock.rotation.x = Math.PI * 0.5;
-    keyLock.position.set(rightCX - 0.135, botRowY, frontZ + 0.011);
-    ppG.add(keyLock);
-    const keyCore = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.016, 10), ppSilverMat);
-    keyCore.rotation.x = Math.PI * 0.5;
-    keyCore.position.set(rightCX - 0.135, botRowY, frontZ + 0.012);
-    ppG.add(keyCore);
-    // Centered square barcode scanner window
-    addBox(ppG, rightCX + 0.01, botRowY - 0.022, frontZ + 0.010, 0.048, 0.044, 0.008, new THREE.MeshStandardMaterial({ color: "#b6b9be", roughness: 0.3 }), { cast: false });
-    addBox(ppG, rightCX + 0.01, botRowY - 0.011, frontZ + 0.014, 0.022, 0.022, 0.006, ppBlackMat, { cast: false });
-    // Speaker dot pattern decal on left & right of scanner
-    const spkTex = makeSignTexture(64, 64, (g, w, h) => {
-      g.clearRect(0, 0, w, h);
-      g.fillStyle = "#122742";
-      for (let ry = 10; ry <= 54; ry += 11) {
-        for (let rx = 10; rx <= 54; rx += 11) {
-          if (Math.hypot(rx - 32, ry - 32) <= 24) {
-            g.beginPath(); g.arc(rx, ry, 2.8, 0, Math.PI * 2); g.fill();
-          }
-        }
-      }
-    });
-    const spkMat = new THREE.MeshStandardMaterial({ map: spkTex, transparent: true, roughness: 0.6 });
-    for (const sxOff of [-0.068, 0.088]) {
-      const spk = new THREE.Mesh(new THREE.PlaneGeometry(0.048, 0.048), spkMat);
-      spk.position.set(rightCX + sxOff, botRowY, frontZ + 0.013);
-      ppG.add(spk);
-    }
-
-    // Hardware above & beside touchscreen: silver lock button, pinhole cam, round dark badge, green side ring
-    const topBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 14), ppSilverMat);
-    topBtn.rotation.x = Math.PI * 0.5;
-    topBtn.position.set(rightCX - 0.135, kioskY0 + kioskH - 0.042, frontZ + 0.011);
-    ppG.add(topBtn);
-    const camDot = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10), ppBlackMat);
-    camDot.rotation.x = Math.PI * 0.5;
-    camDot.position.set(rightCX + 0.005, kioskY0 + kioskH - 0.042, frontZ + 0.011);
-    ppG.add(camDot);
-    const stickerTex = makeSignTexture(64, 64, (g, w, h) => {
-      g.fillStyle = "#182334"; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = "#d0dae6"; g.lineWidth = 3; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = "#8bc8ff"; g.lineWidth = 4; g.beginPath(); g.moveTo(14, 42); g.lineTo(50, 22); g.stroke();
-    });
-    const badge = new THREE.Mesh(new THREE.CircleGeometry(0.025, 16), new THREE.MeshStandardMaterial({ map: stickerTex, roughness: 0.35 }));
-    badge.position.set(rightCX + 0.145, kioskY0 + kioskH - 0.045, frontZ + 0.013);
-    ppG.add(badge);
-    const greenRing = new THREE.Mesh(new THREE.CircleGeometry(0.018, 14), new THREE.MeshStandardMaterial({ color: "#2c8284", roughness: 0.45 }));
-    greenRing.position.set(rightCX - 0.172, kioskY0 + kioskH * 0.52, frontZ + 0.013);
-    ppG.add(greenRing);
-
-    // High-contrast vertical PP055 PickPack Group touchscreen bezel & procedural screen UI
-    const scrW = 0.275;
-    const scrH = 0.475;
-    const scrCY = kioskY0 + kioskH * 0.525;
-    addBox(ppG, rightCX, scrCY - scrH * 0.5 - 0.008, frontZ + 0.008, scrW + 0.016, scrH + 0.016, 0.01, ppBlackMat, { cast: false });
-    const pp055Tex = makeSignTexture(256, 448, (g, w, h) => {
-      const bg = g.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#101a2a");
-      bg.addColorStop(0.14, "#153d6e");
-      bg.addColorStop(0.45, "#0d75d4");
-      bg.addColorStop(1, "#00b2f5");
-      g.fillStyle = bg;
-      g.fillRect(0, 0, w, h);
-      // Subtle top status tabs
-      g.fillStyle = "#192638"; g.fillRect(0, 0, w, 18);
-      g.fillStyle = "#e05a4a"; g.fillRect(6, 5, 22, 8);
-      g.fillStyle = "#52c46a"; g.fillRect(34, 5, 22, 8);
-      g.fillStyle = "#3c8ce0"; g.fillRect(62, 5, 44, 8);
-      // Header "P" logo + "PP055" pill badge
-      g.fillStyle = "rgba(18,32,54,0.85)"; g.fillRect(0, 18, w, 46);
-      g.strokeStyle = "#ffffff"; g.lineWidth = 4;
-      g.strokeRect(18, 28, 24, 24);
-      g.fillStyle = "#ffffff"; g.font = "700 18px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText("P", 30, 41);
-      g.fillStyle = "rgba(255,255,255,0.22)";
-      g.fillRect(54, 28, 72, 24);
-      g.fillStyle = "#ffffff"; g.font = "700 17px sans-serif"; g.textAlign = "center";
-      g.fillText("PP055", 90, 41);
-      // Faint dark screen reflection band behind QR area
-      g.fillStyle = "rgba(10,20,38,0.34)";
-      g.fillRect(46, 86, w - 92, 118);
-      // Mongolian prompt top: "НАМАЙГ УНШУУЛААД"
-      g.fillStyle = "#ffffff";
-      g.font = "700 20px sans-serif";
-      g.fillText("НАМАЙГ", w * 0.5, 130);
-      g.fillText("УНШУУЛААД", w * 0.5, 154);
-      // Rounded white QR code card
-      g.fillStyle = "#f7fbff";
-      g.fillRect(68, 174, 120, 120);
-      g.fillStyle = "#101b2c";
-      // Data modules across 11x11 grid skipping the three 3x3 corner finder zones
-      const cell = 9;
-      const qx0 = 79;
-      const qy0 = 185;
-      for (let r = 0; r < 11; r++) {
-        for (let c = 0; c < 11; c++) {
-          const inFinder = (r < 4 && c < 4) || (r < 4 && c > 6) || (r > 6 && c < 4);
-          if (!inFinder && ((r * 7 + c * 5 + r * c * 3) % 2 === 0)) {
-            g.fillRect(qx0 + c * cell, qy0 + r * cell, cell - 1, cell - 1);
-          }
-        }
-      }
-      // Three crisp hollow QR finder squares with centered inner dots
-      const drawFinder = (fx, fy) => {
-        g.fillStyle = "#101b2c"; g.fillRect(fx, fy, 27, 27);
-        g.fillStyle = "#f7fbff"; g.fillRect(fx + 4, fy + 4, 19, 19);
-        g.fillStyle = "#101b2c"; g.fillRect(fx + 8, fy + 8, 11, 11);
-      };
-      drawFinder(qx0, qy0);
-      drawFinder(qx0 + 8 * cell, qy0);
-      drawFinder(qx0, qy0 + 8 * cell);
-      // Mongolian prompt bottom: "АППЛИКЕЙШНЭЭ ТАТААРАЙ"
-      g.fillStyle = "#ffffff";
-      g.font = "700 18px sans-serif";
-      g.fillText("АППЛИКЕЙШНЭЭ", w * 0.5, 320);
-      g.fillText("ТАТААРАЙ", w * 0.5, 342);
-      // Footer line & soft circular chevron button
-      g.fillStyle = "rgba(255,255,255,0.82)";
-      g.font = "600 10px sans-serif";
-      g.fillText("PickPack Group   7777-9090", w * 0.5, 392);
-      g.strokeStyle = "rgba(255,255,255,0.38)";
-      g.lineWidth = 2;
-      g.beginPath(); g.arc(w * 0.5, 444, 42, Math.PI, 0); g.stroke();
-      g.strokeStyle = "#ffffff"; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(w * 0.5 - 9, 434); g.lineTo(w * 0.5, 424); g.lineTo(w * 0.5 + 9, 434); g.stroke();
-    });
-    addSignPlane(ppG, scrW, scrH, pp055Tex, rightCX, scrCY, frontZ + 0.015, 0, true);
-    rCurY = kioskY0;
-
-    // Right column bottom: 4 equal stacked medium-tall parcel doors (~43% height total)
-    const rBotH = (rCurY - frameT) / 4;
-    for (let i = 0; i < 4; i++) {
-      const doorY = rCurY - rBotH;
-      addBox(ppG, rightCX, doorY + 0.003, frontZ + 0.004, colW - 0.008, rBotH - 0.006, 0.012, ppBlue, { cast: false });
-      addBox(ppG, rightCX, doorY, frontZ + 0.002, colW, 0.005, 0.01, ppSeamMat, { cast: false });
-      rCurY = doorY;
-    }
-
-    // Distinctive top-mounted angled matte-black bracket / scanner hood over the right column
-    const hoodX = rightCX - 0.04;
-    const hoodShape = new THREE.Shape();
-    hoodShape.moveTo(-0.11, 0);
-    hoodShape.lineTo(0.11, 0);
-    hoodShape.lineTo(0.11, 0.055);
-    hoodShape.lineTo(-0.07, 0.145);
-    hoodShape.lineTo(-0.11, 0.145);
-    hoodShape.closePath();
-    const hoodGeo = new THREE.ExtrudeGeometry(hoodShape, { depth: 0.18, bevelEnabled: false });
-    hoodGeo.translate(0, 0, -0.09);
-    const hoodMesh = new THREE.Mesh(hoodGeo, ppBlackMat);
-    hoodMesh.position.set(hoodX, ppH, frontZ - 0.13);
-    hoodMesh.castShadow = true;
-    ppG.add(hoodMesh);
-    // Subtle silver/white rim accent cutout visible on front face of the black bracket
-    addBox(ppG, hoodX + 0.005, ppH + 0.045, frontZ - 0.038, 0.16, 0.012, 0.012, ppWhiteMat, { rotY: 0, cast: false });
-
-    root.add(ppG);
-    colliders.push({ x: ppX, z: ppZ, hw: ppD * 0.5 + 0.06, hd: ppW * 0.5 + 0.06 });
-  }
-
-  // Structural columns + authentic pink-surround bristle dartboard & vertical cord (_6a46ff2a.jpg)
-  addBox(root, px(711), 0.02, pz(524), 0.72, WALL_H, 0.72, cm.wallCream);
-  addBox(root, px(1038), 0.02, pz(534), 0.72, WALL_H, 0.72, cm.wallCream);
   const dartTex = makeSignTexture(256, 256, (g, w, h) => {
     const c = w * 0.5;
     // Outer pink foam protective surround ring (#dc527c)
@@ -3450,18 +3828,18 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     new THREE.MeshStandardMaterial({ map: dartTex, roughness: 0.65 }),
   );
   dart.rotation.z = Math.PI * 0.5;
-  dart.position.set(px(724), 1.56, pz(524));
+  dart.position.set(px(717), 1.56, pz(504));
   root.add(dart);
   // Thin black power cord descending from dartboard down the column face
-  addBox(root, px(723.2), 0.35, pz(524), 0.012, 0.90, 0.014, f2WireMat, { cast: false });
+  addBox(root, px(716.2), 0.35, pz(504), 0.012, 0.90, 0.014, f2WireMat, { cast: false });
   f2Interactives.push({
-    floor: 2, x: px(748), z: pz(524),
+    floor: 2, x: px(740), z: pz(504),
     label: "Throw a dart",
     message: "Bullseye! Right on the TechPack 2nd Floor pink-ring target board.",
     soundKind: "chime",
   });
-  addPlant(root, px(725), pz(453), 1.25, "#565b62");
-  addPlant(root, px(994), pz(686), 1.1, "#94999f");
+  // Remaining potted plant near bottom-left angled desk run (red-marked plants at Reception, Col #1 & NW corner removed)
+  addPlant(root, px(906), pz(690), 1.05, "#94999f");
 
   // Long frosted olive-gold glass whiteboard band along north face of WC wall (_21afbb36.jpg!)
   const wbTex = makeSignTexture(512, 160, (g, w, h) => {
@@ -3475,31 +3853,33 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     g.beginPath(); g.moveTo(310, 46); g.lineTo(420, 46); g.moveTo(310, 68); g.lineTo(396, 68); g.moveTo(310, 92); g.lineTo(440, 92); g.stroke();
   });
   const wbBand = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.7, 1.04),
+    new THREE.PlaneGeometry(4.4, 1.04),
     new THREE.MeshStandardMaterial({ map: wbTex, transparent: true, opacity: 0.92, roughness: 0.24 }),
   );
-  wbBand.position.set(px(808), 1.56, pz(726.2));
+  wbBand.position.set(px(740), 1.56, pz(726.2));
   wbBand.rotation.y = Math.PI;
   root.add(wbBand);
 
-  // Open office ceiling AC cassettes & recessed LED downlights (inside roofCapGroup)
-  for (const [cxA, czA] of [[px(555), pz(510)], [px(810), pz(610)], [px(960), pz(520)]]) {
-    addBox(roofCapGroup, cxA, WALL_H - 0.06, czA, 0.88, 0.05, 0.88, f2WhiteMat, { cast: false });
-    addBox(roofCapGroup, cxA, WALL_H - 0.07, czA, 0.48, 0.02, 0.48, new THREE.MeshStandardMaterial({ color: "#3d3c39", roughness: 0.8 }), { cast: false });
+  // Open office ceiling AC cassettes & recessed LED downlights (hidden in cutaway orbit view via customRoofCapGroup)
+  for (const [cxA, czA] of [[px(555), pz(510)], [px(760), pz(610)]]) {
+    addBox(roofCapGroup, cxA, WALL_H - 0.06, czA, 0.84, 0.05, 0.84, f2WhiteMat, { cast: false });
+    addBox(roofCapGroup, cxA, WALL_H - 0.07, czA, 0.46, 0.02, 0.46, new THREE.MeshStandardMaterial({ color: "#3d3c39", roughness: 0.8 }), { cast: false });
   }
   for (const [lx, lz] of [
     [px(520), pz(420)], [px(520), pz(610)], [px(640), pz(480)],
-    [px(760), pz(520)], [px(880), pz(640)], [px(980), pz(480)],
+    [px(760), pz(520)], [px(850), pz(640)], [px(920), pz(480)],
   ]) {
     const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 10), cm.warmLed);
     dl.position.set(lx, WALL_H - 0.07, lz);
     roofCapGroup.add(dl);
   }
 
-  // WC SE corner (front wall meets the angled South facade cleanly)
-  addWallSeg(root, px(681), pz(730), px(935), pz(730), WALL_H, 0.16, cm.wallSoft, { colliders });
-  addWallSeg(root, px(995), pz(730), lxFrontAt(pz(730)) - 0.06, pz(730), WALL_H, 0.16, cm.wallSoft);
-  addWallSeg(root, px(681), pz(730), px(681), pz(870), WALL_H, 0.16, cm.wallSoft, { colliders });
+  // WC SW corner trimmed cleanly inside the 8-vertex SW wing boundary + blue-line partition wall at lxWin1
+  const wcFrontX = lxFrontAt(pz(730)) - 0.06;
+  addWallSeg(root, px(681), pz(730), px(798), pz(730), WALL_H, 0.16, cm.wallSoft, { colliders });
+  addWallSeg(root, px(826), pz(730), wcFrontX, pz(730), WALL_H, 0.16, cm.wallSoft);
+  addWallSeg(root, px(681), pz(730), px(681), lzWestWall, WALL_H, 0.16, cm.wallSoft, { colliders });
+  addWallSeg(root, lxWin1, pz(730), lxWin1, lzWestWall, WALL_H, 0.16, cm.wallSoft, { colliders });
 
   root.add(frontGroup);
   root.add(roofCapGroup);
@@ -3525,14 +3905,13 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     const [wx, wz] = txF2(it.x, it.z);
     interactives.push({ ...it, x: wx, z: wz });
   }
-  const [spX, spZ] = txF2(px(508), pz(165));
-  const [elX, elZ] = txF2(px(470), pz(165));
+  const f2LiftMidX = (A.liftAX + A.liftBX) * 0.5;
 
   return {
     footprintPoly: basePoly.map(([x, z]) => txF2(x, z)),
-    bounds: { w: 30.8, d: 29.8 },
-    spawn: { x: spX, z: spZ, yaw: Math.PI },
-    elevatorPos: { x: elX, z: elZ },
+    bounds: { w: 30.7, d: 29.63 },
+    spawn: { x: f2LiftMidX, z: A.elevDoorZ + 1.55, yaw: 0 },
+    elevatorPos: { x: f2LiftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
     holoGroup,
@@ -3549,14 +3928,21 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   const roofCapGroup = new THREE.Group();
   const holoGroup = new THREE.Group();
 
-  // Full angled building slab flush inside the outer tower shell
-  const HW = 15.10;
-  const HD = 14.60;
+  // Full 8-vertex angled building slab aligned 1:1 to TOWER_ARCH (14th-floor master grid)
+  const A = TOWER_ARCH;
+  const INSET = 0.18;
+  const HW = A.xE - INSET; // 15.17 m
+  const HD = -A.zN - INSET; // 14.62 m
   const frontInfo = getTowerFrontInfo();
-  const zFront = (x) => getTowerFrontZ(x) - 0.16;
-  const zFrontW = zFront(-HW); // ~+8.32 m at West (-X)
-  const zFrontE = zFront(HW);  // ~+14.76 m at East (+X)
-  const basePoly = getTowerFootprintPoly(-0.18);
+  const swInfo = frontInfo.swWing;
+  const zFront = (x) => getTowerFrontZ(x) - INSET / (x < A.swStepX ? swInfo.nz : frontInfo.nz);
+  const zFrontW = zFront(-HW);
+  const zFrontE = zFront(HW);
+  const zFrontSWMain = A.swStepZMain - INSET / frontInfo.nz;
+  const zFrontSWWing = A.swStepZWing - INSET / swInfo.nz;
+  const neX = A.neX - INSET; // 13.37 m
+  const neZ = A.neZ; // -5.99 m
+  const basePoly = getTowerFootprintPoly(-INSET);
 
   // ── Procedural Textures tailored to the 13th-floor reference photos ──
   // 1. Light warm grey-beige modular woven carpet tiles (smooth low-frequency weave to prevent moiré shimmer)
@@ -3907,64 +4293,65 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     root.add(mesh);
   };
 
-  // ── Floor Zone Finishes (Oriented 180 deg from plan: Straight Core North -Z, Angled Panoramic Glass South +Z, Lift NE +X/-Z, Kitchen NW -X/-Z) ──
+  // ── Floor Zone Finishes (Aligned 1:1 to TOWER_ARCH: North Core, NE Staircase Notch, Stacked Lift Lobby, SW Wing) ──
   // Lift Lobby + Entrance Vestibule: Cream-taupe veined marble floor
-  applyStableOverlay(makeFloorTintMesh([[6.2, -HD], [11.4, -HD], [11.4, -5.4], [6.2, -5.4]], "#ddd6ca", 0.036, { roughness: 0.22 }), marbleMat);
-  applyStableOverlay(makeFloorTintMesh([[1.8, -9.6], [6.2, -9.6], [6.2, -5.4], [1.8, -5.4]], "#ddd6ca", 0.036, { roughness: 0.22 }), marbleMat);
+  applyStableOverlay(makeFloorTintMesh([[A.elevShaftX0, A.elevDoorZ], [A.elevShaftX1, A.elevDoorZ], [A.elevShaftX1, neZ], [A.elevShaftX0, neZ]], "#ddd6ca", 0.036, { roughness: 0.22 }), marbleMat);
+  applyStableOverlay(makeFloorTintMesh([[1.6, -9.6], [A.elevShaftX0, -9.6], [A.elevShaftX0, neZ], [1.6, neZ]], "#ddd6ca", 0.036, { roughness: 0.22 }), marbleMat);
   // WC (Restrooms 5 & 6) cream ceramic tile
-  applyStableOverlay(makeFloorTintMesh([[1.8, -HD], [6.2, -HD], [6.2, -9.6], [1.8, -9.6]], "#d9d0c0", 0.038, { roughness: 0.32 }));
-  // Kitchen warm taupe-brown speckled stone floor (NW corner: x: -HW..-8.4, z: -HD..-5.4)
-  applyStableOverlay(makeFloorTintMesh([[-HW, -HD], [-8.4, -HD], [-8.4, -5.4], [-HW, -5.4]], "#776b60", 0.038, { roughness: 0.62 }), kitchenFloorMat);
+  applyStableOverlay(makeFloorTintMesh([[1.6, -HD], [A.elevShaftX0, -HD], [A.elevShaftX0, -9.6], [1.6, -9.6]], "#d9d0c0", 0.038, { roughness: 0.32 }));
+  // Kitchen warm taupe-brown speckled stone floor (NW corner: x: -HW..-8.4, z: -HD..neZ)
+  applyStableOverlay(makeFloorTintMesh([[-HW, -HD], [-8.4, -HD], [-8.4, neZ], [-HW, neZ]], "#776b60", 0.038, { roughness: 0.62 }), kitchenFloorMat);
   // Meeting Room 1 (deep slate-blue) & Meeting Room 2 (warm terracotta) carpet zones
   applyStableOverlay(makeFloorTintMesh([[-4.6, -HD], [-0.8, -HD], [-0.8, -9.6], [-4.6, -9.6]], "#3f4b58", 0.038, { roughness: 0.9 }));
   applyStableOverlay(makeFloorTintMesh([[-8.4, -HD], [-4.6, -HD], [-4.6, -9.6], [-8.4, -9.6]], "#7d4b42", 0.038, { roughness: 0.9 }));
-  // Adjacent East neighboring tenant suite (grayed-out area on plan: x: +6.2..+HW, z: -5.4..zFront(x))
+  // Adjacent East neighboring tenant suite (x: +6.0..+HW, z: neZ..zFront(x))
   applyStableOverlay(
     makeFloorTintMesh(
-      [[6.2, -5.4], [HW, -5.4], [HW, zFrontE], [6.2, zFront(6.2)]],
+      [[6.0, neZ], [HW, neZ], [HW, zFrontE], [6.0, zFront(6.0)]],
       "#a6a49e",
       0.032,
       { roughness: 0.88 },
     ),
   );
 
-  // ── Outer Perimeter Walls & Angled South (+Z) Panoramic Curtain Wall ──
-  // Straight North (-Z) back core wall (Staircase, Lift A/B, WC 5/6, Dressing 7, MR1, MR2, Kitchen)
-  addWallSeg(root, -HW, -HD, HW, -HD, WALL_H, 0.24, greySolidMat, { colliders });
+  // ── Exact 8-Vertex Outer Perimeter Walls Matching Tower Exterior Facade ──
+  // 1. Straight North (-Z) back core wall (-HW..-HD -> neX..-HD)
+  addWallSeg(root, -HW, -HD, neX, -HD, WALL_H, 0.24, greySolidMat, { colliders });
 
-  // West (-X) perimeter wall: panoramic glass along Kitchen & West Open Office wing (z: -HD..zFrontW)
-  addGlassWallSeg(root, -HW, -HD, -HW, zFrontW, WALL_H, cm.glass, cm.blackSteel);
-  for (let wz = -13.6; wz < zFrontW - 0.8; wz += 3.6) {
-    const bw = Math.min(3.3, zFrontW - 0.3 - wz);
-    if (bw < 0.8) continue;
-    const bcx = wz + bw * 0.5;
-    addBox(root, -HW + 0.05, 0.48, bcx, 0.02, WALL_H - 0.54, bw - 0.06, winGlassMat, { cast: false });
-    addBox(root, -HW + 0.11, 0.02, bcx, 0.14, 0.48, bw, f13WhiteMat, { cast: false });
-    addBox(root, -HW + 0.15, WALL_H * 0.50, bcx, 0.03, WALL_H * 0.44, bw - 0.08, blindMat, { cast: false });
-  }
-
-  // East (+X) perimeter wall (along NE core shaft & neighboring East suite, in frontGroup for clean cutaway)
-  addWallSeg(root, HW, -HD, HW, -5.4, WALL_H, 0.24, greySolidMat, { colliders });
-  addGlassWallSeg(frontGroup, HW, -5.4, HW, zFrontE, WALL_H, cm.glass, cm.blackSteel);
-
-  // Angled South (+Z) Panoramic Window Curtain Wall following the exact building slant!
-  // Full glass + roller blinds in frontGroup so Cutaway Orbit stays crystal clear from the front,
-  // paired with a crisp low white sill in root so the exact angled facade line is always visible.
-  addGlassWallSeg(frontGroup, -HW, zFrontW, HW, zFrontE, WALL_H, cm.glass, cm.blackSteel);
-  addWallSeg(root, -HW, zFrontW, HW, zFrontE, 0.38, 0.16, f13WhiteMat);
+  // 2. West (-X) perimeter wall matching exterior West Kitchen panoramic window bay (z = -12.14..-8.29) + solid ACP flanks
+  addWallSeg(root, -HW, -HD, -HW, A.westWinZ0, WALL_H, 0.24, greySolidMat, { colliders });
+  addGlassWallSeg(root, -HW, A.westWinZ0, -HW, A.westWinZ1, WALL_H, cm.glass, cm.blackSteel);
   {
-    const sDx = 2 * HW;
-    const sDz = zFrontE - zFrontW;
+    const winMidZ = (A.westWinZ0 + A.westWinZ1) * 0.5;
+    const winLen = A.westWinZ1 - A.westWinZ0;
+    addBox(root, -HW + 0.05, 0.48, winMidZ, 0.02, WALL_H - 0.54, winLen - 0.08, winGlassMat, { cast: false });
+    addBox(root, -HW + 0.11, 0.02, winMidZ, 0.14, 0.48, winLen, f13WhiteMat, { cast: false });
+    addBox(root, -HW + 0.15, WALL_H * 0.52, winMidZ, 0.03, WALL_H * 0.42, winLen - 0.10, blindMat, { cast: false });
+  }
+  addWallSeg(root, -HW, A.westWinZ1, -HW, zFrontW, WALL_H, 0.24, greySolidMat, { colliders });
+
+  // 3. NE Staircase Setback Notch + East (+X) Panoramic Curtain Wall
+  addWallSeg(root, neX, -HD, neX, neZ, WALL_H, 0.24, greySolidMat, { colliders });
+  addGlassWallSeg(frontGroup, neX, neZ, HW, neZ, WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, HW, neZ, HW, zFrontE, WALL_H, cm.glass, cm.blackSteel);
+
+  // 4. Main Angled South (+Z) Panoramic Window Curtain Wall ((swStepX, zFrontSWMain) -> (HW, zFrontE))
+  addGlassWallSeg(frontGroup, A.swStepX, zFrontSWMain, HW, zFrontE, WALL_H, cm.glass, cm.blackSteel);
+  addWallSeg(root, A.swStepX, zFrontSWMain, HW, zFrontE, 0.38, 0.16, f13WhiteMat);
+  // SW glass step-in return ((swStepX, zFrontSWMain) -> (swStepX, zFrontSWWing))
+  addGlassWallSeg(frontGroup, A.swStepX, zFrontSWMain, A.swStepX, zFrontSWWing, WALL_H, cm.glass, cm.blackSteel);
+  {
+    const sDx = HW - A.swStepX;
+    const sDz = zFrontE - zFrontSWMain;
     const sLen = Math.hypot(sDx, sDz);
-    const sAng = -Math.atan2(sDz, sDx);
     const sG = new THREE.Group();
-    sG.position.set(0, 0, (zFrontW + zFrontE) * 0.5);
-    sG.rotation.y = sAng;
-    const bayCount = 9;
-    const bayW = (sLen - 0.5) / bayCount;
-    const dropFracs = [0.36, 0.52, 0.40, 0.60, 0.44, 0.54, 0.38, 0.58, 0.46];
+    sG.position.set((A.swStepX + HW) * 0.5, 0, (zFrontSWMain + zFrontE) * 0.5);
+    sG.rotation.y = frontInfo.rotY;
+    const bayCount = 7;
+    const bayW = (sLen - 0.4) / bayCount;
+    const dropFracs = [0.36, 0.52, 0.40, 0.60, 0.44, 0.54, 0.38];
     for (let i = 0; i < bayCount; i++) {
-      const bx = -sLen * 0.5 + 0.25 + (i + 0.5) * bayW;
+      const bx = -sLen * 0.5 + 0.2 + (i + 0.5) * bayW;
       const bh = (WALL_H - 0.56) * dropFracs[i % dropFracs.length];
       addBox(sG, bx, WALL_H - 0.08 - bh, -0.14, bayW - 0.12, bh, 0.03, blindMat, { cast: false });
       addBox(sG, bx, WALL_H - 0.10, -0.15, bayW - 0.06, 0.08, 0.06, f13WhiteMat, { cast: false });
@@ -3972,22 +4359,21 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     frontGroup.add(sG);
   }
 
-  // ── East Demising Wall Separating Neighboring Suite (x = +6.2, z: -5.4..zFront(6.2)) ──
-  // Clean plain matte partition wall separating the adjacent East suite (credenza & walnut display wall live on SW angled wall).
-  const demisingZ1 = zFront(6.2);
-  addWallSeg(root, 6.2, -5.4, 6.2, demisingZ1, WALL_H, 0.24, greyPanelMat, { colliders });
+  // ── East Demising Wall Separating Neighboring Suite (x = +6.0, z: neZ..zFront(6.0)) ──
+  const demisingZ1 = zFront(6.0);
+  addWallSeg(root, 6.0, neZ, 6.0, demisingZ1, WALL_H, 0.24, greyPanelMat, { colliders });
 
   // ── Angled South-West Walnut Feature Wall + Burgundy Credenza + Smoked-Glass Cabinet + Award Shelves ──
-  // Positioned flush along the angled South-West perimeter segment (x: -15.32..-8.45) between SW corner & step-notch pier!
+  // Positioned flush along the exact SW angled wing ((-HW, zFrontW) -> (swStepX, zFrontSWWing))!
   {
-    const swX0 = -15.32;
-    const swX1 = -8.45;
-    const swZ0 = zFront(swX0);
-    const swZ1 = zFront(swX1);
+    const swX0 = -HW;
+    const swX1 = A.swStepX;
+    const swZ0 = zFrontW;
+    const swZ1 = zFrontSWWing;
     const swLen = Math.hypot(swX1 - swX0, swZ1 - swZ0);
     const swG = new THREE.Group();
     swG.position.set((swX0 + swX1) * 0.5, 0, (swZ0 + swZ1) * 0.5);
-    swG.rotation.y = frontInfo.rotY;
+    swG.rotation.y = swInfo.rotY;
 
     // Full-height vertical walnut-slatted interior feature wall (faces -Z into the open studio)
     addBox(swG, 0, 0.02, -0.11, swLen, WALL_H - 0.02, 0.22, walnutWallMat);
@@ -4014,7 +4400,6 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     }
     root.add(swG);
 
-    // Stepped axis-aligned colliders along the angled credenza for smooth Walk Inside navigation
     for (const frac of [0.18, 0.50, 0.82]) {
       const cxC = swX0 + (swX1 - swX0) * frac;
       const czC = zFront(cxC) - 0.52;
@@ -4022,52 +4407,59 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     }
   }
 
-  // ── Architectural Step-Notch Pier & Structural Columns (matching updated_13th_floor_plan.png!) ──
+  // ── Architectural Step-Notch Pier & Structural Columns (Aligned to TOWER_ARCH master grid!) ──
   // 1. Prominent square structural column centered symmetrically between the two pairs of window-side desks
-  const colMidX = -1.38;
-  const colMidZ = zFront(colMidX) - 2.15;
-  addBox(root, colMidX, 0.02, colMidZ, 0.82, WALL_H, 0.82, greyColMat);
-  colliders.push({ x: colMidX, z: colMidZ, hw: 0.45, hd: 0.45 });
-  // 2. Glossy warm champagne-beige column tucked along the angled South glass mullions
-  addBox(root, 5.6, 0.02, zFront(5.6) - 0.52, 0.72, WALL_H, 0.72, champagneColMat);
-  colliders.push({ x: 5.6, z: zFront(5.6) - 0.52, hw: 0.40, hd: 0.40 });
-  // 3. Architectural window step-notch pier separating main open studio from West wing (x = -8.3)
-  addBox(root, -8.3, 0.02, zFront(-8.3) - 0.65, 0.68, WALL_H, 1.15, greyColMat);
-  colliders.push({ x: -8.3, z: zFront(-8.3) - 0.65, hw: 0.38, hd: 0.62 });
+  const colMidX = -1.75;
+  const colMidZ = zFront(colMidX) - 1.95;
+  addBox(root, colMidX, 0.02, colMidZ, 0.76, WALL_H, 0.76, greyColMat);
+  colliders.push({ x: colMidX, z: colMidZ, hw: 0.42, hd: 0.42 });
+  // (Champagne-beige column at [4.71, 7.86] removed per floor layout update)
+  // 3. Architectural window step-notch pier at exact TOWER_ARCH SW step-in coordinate [-8.59, 2.72]
+  addBox(root, -8.59, 0.02, 2.72, 0.70, WALL_H, 0.90, greyColMat);
+  colliders.push({ x: -8.59, z: 2.72, hw: 0.38, hd: 0.48 });
+  // 4. Stacked structural grid columns matching Floors 1, 2, and 14
+  for (const [cxG, czG] of [[-15.0, neZ], [-8.59, neZ], [4.71, neZ], [13.55, 2.54], [13.55, 11.53]]) {
+    addBox(root, cxG, 0.02, czG, 0.70, WALL_H, 0.70, greyColMat);
+  }
 
-  // ── 1. NE Core Staircase / Mechanical Shaft (x: +11.4..+HW, z: -HD..-5.4) ──
-  addWallSeg(root, 11.4, -5.4, HW, -5.4, WALL_H, 0.24, greyPanelMat, { colliders });
-  addWallSeg(root, 11.4, -HD, 11.4, -5.4, WALL_H, 0.24, greyPanelMat, { colliders });
+  // ── 1. NE Core Staircase / Mechanical Shaft (Exact TOWER_ARCH: x: 9.81..13.37, z: -14.62..-5.99) ──
+  addWallSeg(root, A.stairX0, neZ, neX, neZ, WALL_H, 0.24, greyPanelMat, { colliders });
+  addWallSeg(root, A.stairX0, -HD, A.stairX0, neZ, WALL_H, 0.24, greyPanelMat, { colliders });
 
-  // ── 2. Lift Lobby (x: +6.2..+11.4, z: -HD..-5.4) — Stacks Directly Over Floors 1 & 2, Under Floor 14! ──
-  addWallSeg(root, 6.2, -5.4, 11.4, -5.4, WALL_H, 0.24, greyPanelMat, { colliders });
-  add3DElevatorDoor(root, 9.95, -HD + 0.16, 1.46, 0, "LIFT A", cm, {
+  // ── 2. Stacked Lift Lobby (Exact TOWER_ARCH: x: 4.71..9.81, doors at z = -10.67 — Stacks Directly Over Floors 1 & 2, Under Floor 14!) ──
+  const f13LiftMidX = (A.liftBX + A.liftAX) * 0.5; // 7.28
+  addWallSeg(root, A.elevShaftX0, -HD, A.elevShaftX0, A.elevDoorZ, WALL_H, 0.24, greyPanelMat, { colliders });
+  addWallSeg(root, A.elevShaftX0, A.elevDoorZ, A.liftBX - 0.82, A.elevDoorZ, WALL_H, 0.24, greyPanelMat);
+  addWallSeg(root, A.liftBX + 0.82, A.elevDoorZ, A.liftAX - 0.82, A.elevDoorZ, WALL_H, 0.24, greyPanelMat);
+  addWallSeg(root, A.liftAX + 0.82, A.elevDoorZ, A.elevShaftX1, A.elevDoorZ, WALL_H, 0.24, greyPanelMat);
+  addWallSeg(root, A.elevShaftX0, neZ, A.elevShaftX1, neZ, WALL_H, 0.24, greyPanelMat, { colliders });
+  add3DElevatorDoor(root, A.liftAX, A.elevDoorZ, 1.56, 0, "LIFT A", cm, {
     openFrac: 0.24,
     glassDoors: false,
     doorColor: "#9e6e42",
-    shaftD: 0.22,
+    shaftD: 0.24,
   });
-  add3DElevatorDoor(root, 7.65, -HD + 0.16, 1.46, 0, "LIFT B", cm, {
+  add3DElevatorDoor(root, A.liftBX, A.elevDoorZ, 1.56, 0, "LIFT B", cm, {
     openFrac: 0,
     glassDoors: false,
     doorColor: "#9e6e42",
-    shaftD: 0.22,
+    shaftD: 0.24,
   });
-  for (const lx of [9.95, 7.65]) {
-    addBox(root, lx, 2.74, -HD + 0.16, 1.78, 0.84, 0.14, mirrorBronzeMat, { cast: false });
+  for (const lx of [A.liftAX, A.liftBX]) {
+    addBox(root, lx, 2.74, A.elevDoorZ + 0.04, 1.88, 0.84, 0.14, mirrorBronzeMat, { cast: false });
   }
-  addBox(root, 8.80, 1.18, -HD + 0.24, 0.18, 0.36, 0.06, silverPlateMat, { cast: false });
-  addBox(root, 8.80, 1.40, -HD + 0.29, 0.045, 0.045, 0.02, redLedMat, { cast: false });
-  for (const sx of [8.38, 9.22]) {
-    addBox(root, sx, 1.72, -HD + 0.24, 0.07, 0.56, 0.06, cm.warmLed, { cast: false });
+  addBox(root, f13LiftMidX, 1.18, A.elevDoorZ + 0.14, 0.18, 0.36, 0.06, silverPlateMat, { cast: false });
+  addBox(root, f13LiftMidX, 1.40, A.elevDoorZ + 0.19, 0.045, 0.045, 0.02, redLedMat, { cast: false });
+  for (const sx of [f13LiftMidX - 0.42, f13LiftMidX + 0.42]) {
+    addBox(root, sx, 1.72, A.elevDoorZ + 0.14, 0.07, 0.56, 0.06, cm.warmLed, { cast: false });
   }
 
-  // Walnut entrance divider wall (x = 6.2): open vestibule passage (z: -8.6..-6.2) + Mirror wall (z: -HD..-9.4)
-  addWallSeg(root, 6.2, -5.4, 6.2, -6.2, WALL_H, 0.22, walnutWallMat, { colliders });
-  addWallSeg(root, 6.2, -8.6, 6.2, -HD, WALL_H, 0.22, walnutWallMat, { colliders });
-  addBox(root, 6.2, 2.58, -7.4, 0.14, 0.12, 2.4, walnutSolidMat);
-  addBox(root, 6.2, 2.70, -7.4, 0.04, WALL_H - 2.76, 2.34, cm.glass, { cast: false });
-  // Pink-framed full-height Lift Lobby Mirror ("Mirror" label on updated_13th_floor_plan.png!)
+  // Walnut entrance divider wall (x = 4.71): open vestibule passage (z: -8.9..-6.7)
+  addWallSeg(root, A.elevShaftX0, neZ, A.elevShaftX0, -6.7, WALL_H, 0.22, walnutWallMat, { colliders });
+  addWallSeg(root, A.elevShaftX0, -8.9, A.elevShaftX0, A.elevDoorZ, WALL_H, 0.22, walnutWallMat, { colliders });
+  addBox(root, A.elevShaftX0, 2.58, -7.8, 0.14, 0.12, 2.2, walnutSolidMat);
+  addBox(root, A.elevShaftX0, 2.70, -7.8, 0.04, WALL_H - 2.76, 2.14, cm.glass, { cast: false });
+  // Pink-framed full-height Lift Lobby Mirror mounted on NE Staircase West wall facing into the Lift Lobby
   const wsjTex = makeSignTexture(256, 384, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, "#cfd6dc");
@@ -4088,11 +4480,11 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     g.fillText("Mongolia's First", w * 0.5, h - 54);
     g.fillText("Forex Billionaire", w * 0.5, h - 32);
   });
-  addSignPlane(root, 1.72, 2.44, wsjTex, 6.33, 1.54, -11.4, Math.PI * 0.5);
-  addBox(root, 6.32, 2.98, -11.1, 0.04, 0.50, 0.70, f13WhiteMat, { cast: false });
+  addSignPlane(root, 1.72, 2.44, wsjTex, A.stairX0 - 0.15, 1.54, -8.2, -Math.PI * 0.5);
+  addBox(root, A.stairX0 - 0.14, 2.98, -8.2, 0.04, 0.50, 0.70, f13WhiteMat, { cast: false });
 
-  // ── 3. Entrance Vestibule (x: +1.8..+6.2, z: -9.6..-5.4) — "TechPack Logo" Wall + Blue "Entrance door" ──
-  addWallSeg(root, 1.8, -9.6, 1.8, -5.4, WALL_H, 0.22, greyPanelMat, { colliders });
+  // ── 3. Entrance Vestibule (x: +1.6..+4.71, z: -9.6..neZ) — "TechPack Logo" Wall + Blue "Entrance door" ──
+  addWallSeg(root, 1.6, -9.6, 1.6, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
   const tp13Tex = makeSignTexture(512, 192, (g, w, h) => {
     g.fillStyle = "#626461";
     g.fillRect(0, 0, w, h);
@@ -4112,23 +4504,22 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     g.font = "700 18px sans-serif";
     g.fillText("MCS SOFTWARE GROUP", 166, 134);
   });
-  addSignPlane(root, 3.1, 1.16, tp13Tex, 1.93, 1.78, -7.5, Math.PI * 0.5, true);
+  addSignPlane(root, 2.8, 1.08, tp13Tex, 1.73, 1.78, -7.8, Math.PI * 0.5, true);
   interactives.push({
-    floor: 13, x: 3.8, z: -7.5,
+    floor: 13, x: 3.15, z: -7.8,
     label: "TechPack Welcome Wall",
     message: "Welcome to TechPack · MCS Software Group (13th Floor).",
     soundKind: "chime",
   });
 
-  // South Vestibule Wall (z = -5.4): Blue "Entrance door" (frosted EM POWER iNTEL glass doorway + blue header + keypad)
-  addWallSeg(root, 6.2, -5.4, 5.2, -5.4, WALL_H, 0.22, greyPanelMat, { colliders });
-  addWallSeg(root, 3.2, -5.4, 1.8, -5.4, WALL_H, 0.22, greyPanelMat, { colliders });
-  addBox(root, 4.2, 2.54, -5.4, 2.0, WALL_H - 2.54, 0.22, greySolidMat);
-  // Crisp blue architectural accent surround matching the blue "Entrance door" marker on plan
+  // South Vestibule Wall (z = neZ): Blue "Entrance door" (frosted EM POWER iNTEL glass doorway + blue header + keypad)
+  addWallSeg(root, A.elevShaftX0, neZ, 4.15, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
+  addWallSeg(root, 2.15, neZ, 1.6, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
+  addBox(root, 3.15, 2.54, neZ, 2.0, WALL_H - 2.54, 0.22, greySolidMat);
   const entBlueMat = new THREE.MeshStandardMaterial({ color: "#284fc2", roughness: 0.36, metalness: 0.22 });
-  addBox(root, 4.2, 2.50, -5.4, 2.04, 0.08, 0.26, entBlueMat, { cast: false });
-  addBox(root, 3.22, 0.02, -5.4, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
-  addBox(root, 5.18, 0.02, -5.4, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
+  addBox(root, 3.15, 2.50, neZ, 2.04, 0.08, 0.26, entBlueMat, { cast: false });
+  addBox(root, 2.17, 0.02, neZ, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
+  addBox(root, 4.13, 0.02, neZ, 0.07, 2.50, 0.26, entBlueMat, { cast: false });
   const emDoorTex = makeSignTexture(256, 384, (g, w, h) => {
     g.fillStyle = "rgba(218,224,226,0.72)";
     g.fillRect(0, 0, w, h);
@@ -4146,55 +4537,52 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     g.fillText("POWER", 198, 186);
     g.fillText("iNTEL", 198, 210);
   });
-  addSignPlane(root, 1.76, 1.40, emDoorTex, 4.2, 1.48, -5.50, Math.PI);
-  addBox(root, 5.55, 1.24, -5.54, 0.14, 0.26, 0.06, cm.blackSteel, { cast: false });
-  addBox(root, 5.55, 1.28, -5.58, 0.09, 0.14, 0.015, new THREE.MeshStandardMaterial({ color: "#39a8ff", emissive: "#1f78d8", emissiveIntensity: 0.9 }), { cast: false });
+  addSignPlane(root, 1.76, 1.40, emDoorTex, 3.15, 1.48, neZ - 0.10, Math.PI);
+  addBox(root, 4.42, 1.24, neZ - 0.14, 0.14, 0.26, 0.06, cm.blackSteel, { cast: false });
+  addBox(root, 4.42, 1.28, neZ - 0.18, 0.09, 0.14, 0.015, new THREE.MeshStandardMaterial({ color: "#39a8ff", emissive: "#1f78d8", emissiveIntensity: 0.9 }), { cast: false });
 
   // North Vestibule Wall (z = -9.6): doorway into WC (Restrooms 5 & 6)
-  addWallSeg(root, 6.2, -9.6, 4.8, -9.6, WALL_H, 0.20, greyPanelMat, { colliders });
-  addWallSeg(root, 3.4, -9.6, 1.8, -9.6, WALL_H, 0.20, greyPanelMat, { colliders });
-  addBox(root, 4.1, 2.52, -9.6, 1.4, WALL_H - 2.52, 0.20, greySolidMat);
-  addWallSeg(root, 6.2, -9.6, 6.2, -HD, WALL_H, 0.18, f13WhiteMat);
-  addWallSeg(root, 1.8, -9.6, 1.8, -HD, WALL_H, 0.18, f13WhiteMat);
-  // Divider between WC 5 & WC 6 + vanity sinks, yellow ochre tiles & North window
-  addWallSeg(root, 4.0, -11.4, 4.0, -HD, WALL_H * 0.72, 0.14, darkCharcoalMat);
-  addBox(root, 6.08, 0.85, -12.1, 0.05, 0.48, 3.4, yellowTileMat, { cast: false });
-  addBox(root, 5.68, 0.56, -12.1, 0.52, 0.36, 1.00, walnutSolidMat);
-  addBox(root, 5.68, 0.92, -12.1, 0.46, 0.08, 0.94, f13WhiteMat);
-  addBox(root, 6.04, 1.24, -12.1, 0.04, 0.96, 0.90, silverPlateMat, { cast: false });
-  addBox(root, 2.9, 1.15, -HD + 0.18, 1.2, 1.65, 0.08, winGlassMat, { cast: false });
+  addWallSeg(root, A.elevShaftX0, -9.6, 3.85, -9.6, WALL_H, 0.20, greyPanelMat, { colliders });
+  addWallSeg(root, 2.45, -9.6, 1.6, -9.6, WALL_H, 0.20, greyPanelMat, { colliders });
+  addBox(root, 3.15, 2.52, -9.6, 1.4, WALL_H - 2.52, 0.20, greySolidMat);
+  addWallSeg(root, 1.6, -9.6, 1.6, -HD, WALL_H, 0.18, f13WhiteMat);
+  addWallSeg(root, 3.15, -11.4, 3.15, -HD, WALL_H * 0.72, 0.14, darkCharcoalMat);
+  addBox(root, A.elevShaftX0 - 0.14, 0.85, -12.1, 0.05, 0.48, 3.4, yellowTileMat, { cast: false });
+  addBox(root, A.elevShaftX0 - 0.52, 0.56, -12.1, 0.52, 0.36, 1.00, walnutSolidMat);
+  addBox(root, A.elevShaftX0 - 0.52, 0.92, -12.1, 0.46, 0.08, 0.94, f13WhiteMat);
+  addBox(root, A.elevShaftX0 - 0.18, 1.24, -12.1, 0.04, 0.96, 0.90, silverPlateMat, { cast: false });
+  addBox(root, 2.35, 1.15, -HD + 0.18, 1.2, 1.65, 0.08, winGlassMat, { cast: false });
 
-  // ── 4. Dressing Room 7 (x: -0.8..+1.8, z: -HD..-5.4) ──
-  addWallSeg(root, 1.8, -5.4, 0.8, -5.4, WALL_H, 0.22, greyPanelMat, { colliders });
-  addWallSeg(root, -0.3, -5.4, -0.8, -5.4, WALL_H, 0.22, greyPanelMat, { colliders });
-  addBox(root, 0.25, 2.52, -5.4, 1.1, WALL_H - 2.52, 0.22, greySolidMat);
-  const drDoor = addBox(root, 0.48, 0.02, -5.95, 0.06, 2.48, 1.02, darkCharcoalMat);
+  // ── 4. Dressing Room 7 (x: -0.8..+1.6, z: -HD..neZ) ──
+  addWallSeg(root, 1.6, neZ, 0.75, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
+  addWallSeg(root, -0.3, neZ, -0.8, neZ, WALL_H, 0.22, greyPanelMat, { colliders });
+  addBox(root, 0.22, 2.52, neZ, 1.05, WALL_H - 2.52, 0.22, greySolidMat);
+  const drDoor = addBox(root, 0.45, 0.02, neZ - 0.55, 0.06, 2.48, 1.02, darkCharcoalMat);
   drDoor.rotation.y = -0.55;
   const trBin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.36, 10), cm.blackSteel);
-  trBin.position.set(1.45, 0.20, -5.10);
+  trBin.position.set(1.28, 0.20, neZ + 0.30);
   root.add(trBin);
-  addWallSeg(root, -0.8, -5.4, -0.8, -9.6, WALL_H, 0.22, walnutWallMat, { colliders });
+  addWallSeg(root, -0.8, neZ, -0.8, -9.6, WALL_H, 0.22, walnutWallMat, { colliders });
   addWallSeg(root, -0.8, -9.6, -0.8, -HD, WALL_H, 0.22, darkCharcoalMat, { colliders });
   // L-shaped oak lower cabinet bench + charcoal leather cushion + hanging winter coats + upper storage boxes
-  addBox(root, 1.42, 0.02, -10.4, 0.56, 0.44, 6.8, oakDeskMat);
-  addBox(root, 1.42, 0.46, -10.4, 0.54, 0.10, 6.7, darkCharcoalMat);
-  addBox(root, 0.45, 0.02, -HD + 0.48, 2.1, 0.44, 0.58, oakDeskMat);
-  addBox(root, 0.45, 0.46, -HD + 0.48, 2.0, 0.10, 0.56, darkCharcoalMat);
-  addBox(root, 1.50, 1.98, -10.6, 0.04, 0.04, 5.2, silverPlateMat, { cast: false });
+  addBox(root, 1.24, 0.02, -10.5, 0.54, 0.44, 6.4, oakDeskMat);
+  addBox(root, 1.24, 0.46, -10.5, 0.52, 0.10, 6.3, darkCharcoalMat);
+  addBox(root, 0.40, 0.02, -HD + 0.48, 1.9, 0.44, 0.58, oakDeskMat);
+  addBox(root, 0.40, 0.46, -HD + 0.48, 1.8, 0.10, 0.56, darkCharcoalMat);
+  addBox(root, 1.32, 1.98, -10.6, 0.04, 0.04, 5.0, silverPlateMat, { cast: false });
   const coatColors = ["#1c1e22", "#262c34", "#c9baa2", "#20242b", "#454a52", "#1a1c20", "#8d9298", "#1e2024"];
   coatColors.forEach((cc, i) => {
-    addBox(root, 1.40, 0.86, -8.0 - i * 0.60, 0.24, 1.08, 0.42, new THREE.MeshStandardMaterial({ color: cc, roughness: 0.86 }));
+    addBox(root, 1.22, 0.86, -8.2 - i * 0.58, 0.24, 1.08, 0.42, new THREE.MeshStandardMaterial({ color: cc, roughness: 0.86 }));
   });
-  addBox(root, 1.44, 2.18, -10.6, 0.52, 0.04, 5.6, darkCharcoalMat, { cast: false });
+  addBox(root, 1.26, 2.18, -10.6, 0.50, 0.04, 5.4, darkCharcoalMat, { cast: false });
   const boxMat = new THREE.MeshStandardMaterial({ color: "#b6926a", roughness: 0.88 });
   for (let i = 0; i < 6; i++) {
-    addBox(root, 1.42, 2.22, -8.0 - i * 0.90, 0.38, 0.48 + (i % 2) * 0.14, 0.62, boxMat, { cast: false });
+    addBox(root, 1.24, 2.22, -8.2 - i * 0.88, 0.38, 0.48 + (i % 2) * 0.14, 0.62, boxMat, { cast: false });
   }
-  addBox(root, -0.44, 0.52, -5.56, 0.62, 1.72, 0.03, silverPlateMat, { cast: false });
-  // 3 small red fire extinguishers lined outside Dressing Room wall
+  addBox(root, -0.44, 0.52, neZ - 0.16, 0.62, 1.72, 0.03, silverPlateMat, { cast: false });
   for (let i = 0; i < 3; i++) {
     const ext = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.48, 10), redExtMat);
-    ext.position.set(-1.12 - i * 0.28, 0.26, -5.62);
+    ext.position.set(-1.12 - i * 0.28, 0.26, neZ - 0.22);
     root.add(ext);
   }
 
@@ -4304,14 +4692,14 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     addSignPlane(root, 0.58, 0.23, f13ExitTex, exDoorX, 2.665, exDoorZ + 0.038, 0, true);
   }
 
-  // South Partition Wall (z = -5.4): glass sidelight | vertical walnut wood wall & TV cabinet | glass sidelight
-  addGlassWallSeg(root, -8.4, -5.4, -10.1, -5.4, WALL_H, cm.glass, cm.blackSteel);
-  addWallSeg(root, -10.1, -5.4, -13.2, -5.4, WALL_H, 0.22, walnutWallMat, { colliders });
-  addGlassWallSeg(root, -13.2, -5.4, -HW, -5.4, WALL_H, cm.glass, cm.blackSteel);
-  // Black PUSH recycling bin & rolling presentation TV strictly INSIDE the Kitchen (z <= -5.75)
-  addBox(root, -10.45, 0.02, -5.76, 0.36, 0.68, 0.36, cm.blackSteel);
-  addRollingTV(root, -12.6, -6.02, Math.PI, cm);
-  colliders.push({ x: -12.6, z: -6.02, hw: 0.88, hd: 0.38 });
+  // South Partition Wall (z = neZ = -5.99, aligned to master structural spine): glass | walnut + TV | glass
+  addGlassWallSeg(root, -8.4, neZ, -10.1, neZ, WALL_H, cm.glass, cm.blackSteel);
+  addWallSeg(root, -10.1, neZ, -13.2, neZ, WALL_H, 0.22, walnutWallMat, { colliders });
+  addGlassWallSeg(root, -13.2, neZ, -HW, neZ, WALL_H, cm.glass, cm.blackSteel);
+  // Black PUSH recycling bin & rolling presentation TV strictly INSIDE the Kitchen (z <= -6.3)
+  addBox(root, -10.45, 0.02, neZ - 0.36, 0.36, 0.68, 0.36, cm.blackSteel);
+  addRollingTV(root, -12.6, neZ - 0.62, Math.PI, cm);
+  colliders.push({ x: -12.6, z: neZ - 0.62, hw: 0.88, hd: 0.38 });
 
   // Blush-pink Kitchen Cabinetry Wall aligned flush against the East Kitchen partition wall (x = -8.51 interior face),
   // facing West (-X) into the Kitchen with zero protrusion through the wall!
@@ -4319,14 +4707,11 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     const kitCabG = new THREE.Group();
     kitCabG.position.set(-8.88, 0, -11.35);
     kitCabG.rotation.y = -Math.PI * 0.5;
-    // Tall matte-black fridge & overhead bridge tucked in the NE corner (local x = -2.15 -> z = -13.50)
     addBox(kitCabG, -2.15, 0.02, 0, 0.82, 1.98, 0.68, cm.blackSteel);
     addBox(kitCabG, -2.15, 2.02, 0, 0.84, 1.10, 0.68, pinkCabMat);
-    // Tall blush-pink appliance tower (water dispenser + microwave) at local x = -1.30 -> z = -12.65
     addBox(kitCabG, -1.30, 0.02, 0, 0.78, 3.10, 0.68, pinkCabMat);
     addBox(kitCabG, -1.30, 0.96, 0.24, 0.40, 0.80, 0.26, f13WhiteMat, { cast: false });
     addBox(kitCabG, -1.30, 1.90, 0.24, 0.52, 0.34, 0.24, cm.blackSteel, { cast: false });
-    // Main blush-pink base cabinets, dark stone countertop/backsplash, upper wall cabinets, coffee machine & sink
     addBox(kitCabG, 0.82, 0.02, 0, 3.40, 0.90, 0.68, pinkCabMat);
     addBox(kitCabG, 0.82, 0.92, 0, 3.42, 0.06, 0.70, marbleBackMat);
     addBox(kitCabG, 0.82, 0.98, -0.31, 3.40, 0.96, 0.05, marbleBackMat, { cast: false });
@@ -4339,7 +4724,7 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
 
   // Center long dark speckled stone dining/meeting table oriented East–West with 8 cognac chairs
   const dtX = -11.58;
-  const dtZ = -10.35;
+  const dtZ = -10.45;
   addBox(root, dtX, 0.72, dtZ, 2.80, 0.06, 1.18, marbleBackMat);
   for (const lx of [-0.98, 0, 0.98]) {
     addBox(root, dtX + lx, 0.02, dtZ, 0.08, 0.70, 0.84, cm.blackSteel);
@@ -4351,12 +4736,13 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   }
   colliders.push({ x: dtX, z: dtZ, hw: 1.50, hd: 0.75 });
 
-  // West Window Bar Counter strictly inside West panoramic glass wall (x = -14.52)
-  addBox(root, -14.52, 0.74, -9.85, 0.48, 0.06, 3.80, marbleBackMat);
-  for (let i = 0; i < 3; i++) {
-    addCognacChair(root, -13.94, -8.65 - i * 1.20, -Math.PI * 0.5);
+  // West Window Bar Counter centered directly along the exterior West Kitchen window bay (z = -12.14..-8.29)
+  const barMidZ = (A.westWinZ0 + A.westWinZ1) * 0.5;
+  addBox(root, -14.52, 0.74, barMidZ, 0.48, 0.06, 3.60, marbleBackMat);
+  for (let i = -1; i <= 1; i++) {
+    addCognacChair(root, -13.94, barMidZ + i * 1.15, -Math.PI * 0.5);
   }
-  colliders.push({ x: -14.52, z: -9.85, hw: 0.30, hd: 1.95 });
+  colliders.push({ x: -14.52, z: barMidZ, hw: 0.30, hd: 1.85 });
   interactives.push({
     floor: 13, x: dtX, z: dtZ + 1.45,
     label: "Grab Coffee",
@@ -4364,18 +4750,18 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     soundKind: "steam",
   });
 
-  // ── 8. Open Office Workstations (Exact Layout from updated_13th_floor_plan.png w/ Uniform Size & Comfortable Circulation!) ──
-  // All 5 Curved-End Dual-Side Oak Desk Runs identical in size (1.80 m × 6.40 m, 6 chairs each),
-  // spaced 3.75 m center-to-center in X and stepped uniformly by 0.80 m in Z parallel to the angled facade
-  addF13DeskRun(4.10, 4.4, 6.4, 3);
-  addF13DeskRun(0.35, 3.6, 6.4, 3, { hasApple: true });
-  addF13DeskRun(-3.40, 2.8, 6.4, 3);
-  addF13DeskRun(-7.15, 2.0, 6.4, 3);
-  addF13DeskRun(-10.90, 1.2, 6.4, 3, { hasPinkPlush: true, hasGreenScreen: true });
+  // ── 8. Open Office Workstations (Uniform Size Across All 5 Runs + Comfortable Circulation Inside 8-Vertex Footprint!) ──
+  // All 5 Curved-End Dual-Side Oak Desk Runs identical in size (1.80 m × 5.40 m, 6 chairs each),
+  // spaced 3.60 m center-to-center in X and stepped cleanly parallel to the 21.35° South facade
+  addF13DeskRun(3.90, 1.80, 5.4, 3);
+  addF13DeskRun(0.30, 0.50, 5.4, 3, { hasApple: true });
+  addF13DeskRun(-3.30, -0.80, 5.4, 3);
+  addF13DeskRun(-6.90, -2.10, 5.4, 3);
+  addF13DeskRun(-10.50, -2.40, 5.4, 3, { hasPinkPlush: true, hasGreenScreen: true });
 
   // Far-West dark walnut lone executive desk with crimson-burgundy chair on the West (window) side facing East
-  const exX = -13.52;
-  const exZ = 0.5;
+  const exX = -13.50;
+  const exZ = -2.75;
   addBox(root, exX, 0.86, exZ, 1.14, 0.068, 2.55, walnutSolidMat);
   addBox(root, exX, 0.02, exZ - 1.06, 0.98, 0.84, 0.08, cm.blackSteel);
   addBox(root, exX, 0.02, exZ + 1.06, 0.98, 0.84, 0.08, cm.blackSteel);
@@ -4386,9 +4772,9 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
   colliders.push({ x: exX, z: exZ, hw: 0.64, hd: 1.35 });
 
   // 4 Angled Dark-Charcoal Window-Side Desks w/ Tall Crimson-Burgundy Leather Chairs:
-  // Symmetrically centered around the grey column (x = -1.38) with equal 0.78 m gaps throughout
-  for (const sx of [3.47, 0.77, -3.53, -6.23]) {
-    const sz = zFront(sx) - 2.15;
+  // Symmetrically centered around the grey column (x = -1.75) with exact equal 0.87 m gaps throughout
+  for (const sx of [2.91, 0.31, -3.81, -6.41]) {
+    const sz = zFront(sx) - 1.95;
     const sdG = new THREE.Group();
     sdG.position.set(sx, 0, sz);
     sdG.rotation.y = frontInfo.rotY;
@@ -4403,9 +4789,8 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     colliders.push({ x: sx, z: sz, hw: 1.02, hd: 0.64 });
   }
 
-  // Potted green palms tucked neatly in angled South window corners (clear of Desk 1 and SW walnut credenza)
-  addPlant(root, 5.45, zFront(5.45) - 1.25, 1.45, "#6c7076");
-  addPlant(root, -14.78, zFront(-14.78) - 1.35, 1.30, "#5a5f64");
+  // Potted green palm tucked neatly in the East angled South window corner
+  addPlant(root, 5.25, zFront(5.25) - 1.25, 1.45, "#6c7076");
 
   // ── 9. Signature Recessed Warm-Wood Slatted Baffle Ceiling + AC Cassettes + Steady LED Downlights (inside roofCapGroup!) ──
   const slatMat = new THREE.MeshStandardMaterial({ color: "#8c5c34", roughness: 0.58 });
@@ -4415,16 +4800,19 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     emissiveIntensity: 0.72,
     roughness: 0.35,
   });
-  for (let i = 0; i < 20; i++) {
-    const sx = -11.4 + i * 0.88;
-    addBox(roofCapGroup, sx, WALL_H - 0.30, 1.6, 0.14, 0.20, 11.4, slatMat, { cast: false });
+  for (let i = 0; i < 18; i++) {
+    const sx = -10.8 + i * 0.88;
+    const maxLen = Math.min(10.6, Math.max(4.6, zFront(sx) - neZ - 1.2));
+    const czSlat = neZ + 0.6 + maxLen * 0.5;
+    addBox(roofCapGroup, sx, WALL_H - 0.30, czSlat, 0.14, 0.20, maxLen, slatMat, { cast: false });
   }
-  for (const [cxA, czA] of [[2.2, 2.2], [-4.6, 0.6], [-2.75, -12.1], [-6.50, -12.1], [-11.4, -9.85]]) {
+  for (const [cxA, czA] of [[2.2, 1.4], [-4.6, -0.4], [-2.75, -12.1], [-6.50, -12.1], [-11.4, -10.2]]) {
     addBox(roofCapGroup, cxA, WALL_H - 0.14, czA, 0.90, 0.05, 0.90, f13WhiteMat, { cast: false });
     addBox(roofCapGroup, cxA, WALL_H - 0.155, czA, 0.50, 0.015, 0.50, darkCharcoalMat, { cast: false });
   }
-  for (let ix = -11; ix <= 10; ix += 4) {
-    for (let iz = -11; iz <= 6; iz += 4.5) {
+  for (let ix = -10; ix <= 4; ix += 4) {
+    for (let iz = -11; iz <= 3; iz += 4.5) {
+      if (iz > zFront(ix) - 1.2) continue;
       for (const ox of [-0.18, 0.18]) {
         const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.02, 12), steadyLedMat);
         dl.position.set(ix + ox, WALL_H - 0.11, iz);
@@ -4440,9 +4828,9 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
 
   return {
     footprintPoly: basePoly,
-    bounds: { w: 30.8, d: 29.8 },
-    spawn: { x: 8.8, z: -8.6, yaw: Math.PI },
-    elevatorPos: { x: 8.8, z: -12.4 },
+    bounds: { w: 30.7, d: 29.63 },
+    spawn: { x: f13LiftMidX, z: -8.35, yaw: Math.PI },
+    elevatorPos: { x: f13LiftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
     holoGroup,

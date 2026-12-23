@@ -4,12 +4,69 @@
 import * as THREE from "three";
 
 export const FLOOR_COUNT = 17;
-export const TOWER_W = 31;
-export const TOWER_D = 30;
-// Unified angled South (+Z) front facade shared across the exterior shell and Floors 2, 13, and 14:
-// East (+X = +15.5) sits at full depth (+15.0); West (-X = -15.5) slants back to +8.4 (~12.0° angle).
-export const TOWER_FRONT_Z_W = 8.4;
-export const TOWER_FRONT_Z_E = 15.0;
+export const TOWER_W = 30.7;
+export const TOWER_D = 29.63;
+// Unified 8-vertex architectural footprint derived directly from the 14th-floor CAD plan:
+// - North core wall: z = -14.80, x = -15.35..+13.55
+// - NE staircase setback notch: x = +13.55 (z = -14.80..-5.99), step-out to East curtain wall x = +15.35
+// - East panoramic curtain wall: x = +15.35, z = -5.99..+14.83
+// - Main angled South panoramic curtain wall: (-8.59, +5.47) -> (+15.35, +14.83) (~21.35 deg)
+// - SW glass step-in return: (-8.59, +5.47) -> (-8.59, +3.09)
+// - SW angled wing facade: (-15.35, +0.52) -> (-8.59, +3.09) (~20.8 deg)
+// - West wall: x = -15.35, z = -14.80..+0.52 (panoramic window bay z = -12.14..-8.29)
+export const TOWER_FRONT_Z_W = 0.52;
+export const TOWER_FRONT_Z_E = 14.83;
+export const TOWER_ARCH = Object.freeze({
+  xW: -15.35,
+  xE: 15.35,
+  zN: -14.8,
+  zSE: 14.83,
+  // NE staircase setback notch
+  neX: 13.55,
+  neZ: -5.99,
+  // SW step-in & angled wing
+  swStepX: -8.59,
+  swStepZMain: 5.47,
+  swStepZWing: 3.09,
+  swWingZW: 0.52,
+  // West panoramic window bay (matches Tea Room / Kitchen window opening)
+  westWinZ0: -12.14,
+  westWinZ1: -8.29,
+  // Vertical core shafts stacked identically across Floors 1, 2, 13, and 14
+  elevShaftX0: 4.71,
+  elevShaftX1: 9.81,
+  elevDoorZ: -10.67,
+  liftBX: 6.0,
+  liftAX: 8.56,
+  liftDoorW: 2.24,
+  stairX0: 9.81,
+  stairX1: 13.55,
+  stairZ0: -14.8,
+  stairZ1: -5.99,
+  // Master 16 structural column grid (0.70 x 0.70 m) from 14th-floor CAD plan
+  columns: Object.freeze([
+    // North perimeter row
+    [-15.06, -14.71],
+    [-2.19, -14.71],
+    [4.71, -14.71],
+    [13.55, -14.71],
+    // Mid structural spine (aligns with NE notch & core corridors)
+    [-15.06, -5.99],
+    [-8.59, -5.99],
+    [-2.19, -5.99],
+    [4.71, -5.99],
+    [13.55, -5.99],
+    // South-mid structural row
+    [-15.06, 0.52],
+    [-8.59, 2.72],
+    [-2.19, 5.47],
+    [4.71, 2.54],
+    [13.55, 2.54],
+    // South window bay structural columns
+    [4.71, 7.86],
+    [13.55, 11.53],
+  ]),
+});
 export const PODIUM_Y = 0.42;
 export const FLOOR_HEIGHT = 4.2;
 export const SLAB_THICKNESS = 0.36;
@@ -19,23 +76,35 @@ export function isVisitableFloor(floorNum) {
 }
 
 export function getTowerFrontZ(x) {
-  const t = (x + TOWER_W * 0.5) / TOWER_W;
-  return TOWER_FRONT_Z_W + t * (TOWER_FRONT_Z_E - TOWER_FRONT_Z_W);
+  const A = TOWER_ARCH;
+  if (x < A.swStepX) {
+    const tW = (x - A.xW) / (A.swStepX - A.xW);
+    return A.swWingZW + tW * (A.swStepZWing - A.swWingZW);
+  }
+  const tM = (x - A.swStepX) / (A.xE - A.swStepX);
+  return A.swStepZMain + tM * (A.zSE - A.swStepZMain);
 }
 
 export function getTowerFrontInfo() {
-  const xW = -TOWER_W * 0.5;
-  const xE = TOWER_W * 0.5;
-  const zW = TOWER_FRONT_Z_W;
-  const zE = TOWER_FRONT_Z_E;
+  const A = TOWER_ARCH;
+  const xW = A.swStepX;
+  const xE = A.xE;
+  const zW = A.swStepZMain;
+  const zE = A.zSE;
   const dx = xE - xW;
   const dz = zE - zW;
   const len = Math.hypot(dx, dz);
-  // Outward unit normal pointing South-West (+Z, -X)
+  // Outward unit normal pointing SSW (+Z, -X)
   const nx = -dz / len;
   const nz = dx / len;
-  // Rotation around Y so local +X runs from West->East and local +Z faces outward along (nx, nz)
+  // Rotation around Y so local +X runs from West->East along main South glass and local +Z faces outward
   const rotY = -Math.atan2(dz, dx);
+
+  const wDx = A.swStepX - A.xW;
+  const wDz = A.swStepZWing - A.swWingZW;
+  const wLen = Math.hypot(wDx, wDz);
+  const wRotY = -Math.atan2(wDz, wDx);
+
   return {
     xW,
     zW,
@@ -48,21 +117,51 @@ export function getTowerFrontInfo() {
     nz,
     rotY,
     slope: dz / dx,
+    swWing: {
+      xW: A.xW,
+      zW: A.swWingZW,
+      xE: A.swStepX,
+      zE: A.swStepZWing,
+      midX: (A.xW + A.swStepX) * 0.5,
+      midZ: (A.swWingZW + A.swStepZWing) * 0.5,
+      len: wLen,
+      nx: -wDz / wLen,
+      nz: wDx / wLen,
+      rotY: wRotY,
+      slope: wDz / wDx,
+    },
+    neNotch: {
+      xInner: A.neX,
+      xOuter: A.xE,
+      zNorth: A.zN,
+      zReturn: A.neZ,
+    },
   };
 }
 
 export function getTowerFootprintPoly(margin = 0) {
-  const hw = TOWER_W * 0.5 + margin;
-  const zBack = -TOWER_D * 0.5 - margin;
+  const A = TOWER_ARCH;
   const info = getTowerFrontInfo();
-  // Exact parallel offset of the angled South line by `margin` outward along (nx, nz)
-  const sec = 1 / info.nz;
-  const zFrontAt = (x) => getTowerFrontZ(x) + margin * sec;
+  const secMain = 1 / info.nz;
+  const secWing = 1 / info.swWing.nz;
+  const xW = A.xW - margin;
+  const xE = A.xE + margin;
+  const zN = A.zN - margin;
+  const neX = A.neX + margin;
+  const neZ = A.neZ - margin;
+  const swX = A.swStepX - margin;
+  const zMainAt = (x) => A.swStepZMain + ((x - A.swStepX) / (A.xE - A.swStepX)) * (A.zSE - A.swStepZMain) + margin * secMain;
+  const zWingAt = (x) => A.swWingZW + ((x - A.xW) / (A.swStepX - A.xW)) * (A.swStepZWing - A.swWingZW) + margin * secWing;
+
   return [
-    [-hw, zBack],
-    [hw, zBack],
-    [hw, zFrontAt(hw)],
-    [-hw, zFrontAt(-hw)],
+    [xW, zN],
+    [neX, zN],
+    [neX, neZ],
+    [xE, neZ],
+    [xE, zMainAt(xE)],
+    [swX, zMainAt(swX)],
+    [swX, zWingAt(swX)],
+    [xW, zWingAt(xW)],
   ];
 }
 
