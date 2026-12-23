@@ -647,7 +647,8 @@ body[data-mood="virtual"] .visit-floor-btn {
 /* ---------------- Mobile First-Person Walk Joystick ---------------- */
 .walk-joystick {
   position: fixed;
-  left: max(16px, env(safe-area-inset-left, 16px));
+  /* Right thumb walks; the left side keeps the emote buttons */
+  right: max(16px, env(safe-area-inset-right, 16px));
   bottom: max(150px, env(safe-area-inset-bottom, 150px));
   width: 108px;
   height: 108px;
@@ -915,6 +916,40 @@ body[data-mood="virtual"] .visit-floor-btn {
   height: 15px;
 }
 
+.emote-bar {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 16px));
+  bottom: max(150px, env(safe-area-inset-bottom, 150px));
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.emote-bar[hidden] {
+  display: none;
+}
+
+.emote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: var(--shadow-pill);
+  font: inherit;
+  font-weight: 600;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.emote-btn:active {
+  transform: scale(0.94);
+}
+
 @media (max-width: 720px) {
   .tower-heading {
     top: max(12px, env(safe-area-inset-top, 12px));
@@ -946,6 +981,17 @@ body[data-mood="virtual"] .visit-floor-btn {
   }
 
   .dock-floor-desc {
+    display: none;
+  }
+
+  /* The top buttons fill the width on a phone: the heading goes below them */
+  .tower-heading {
+    top: calc(max(10px, env(safe-area-inset-top, 10px)) + 58px);
+  }
+
+  /* Spread and light mood are for exploring the building model, not for walking around */
+  .explode-control,
+  .mood-group {
     display: none;
   }
 

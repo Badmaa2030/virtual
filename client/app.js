@@ -16,6 +16,10 @@ const moodButtons = Array.from(document.querySelectorAll(".mood-btn"));
 const dockWrap = document.getElementById("tower-dock-wrap");
 const dockToggleBtn = document.getElementById("dock-toggle-btn");
 const dockToggleLabel = document.getElementById("dock-toggle-label");
+// Name from the MCS portal link (?name=С.Цацрал): shown on this player's nameplate and
+// locked, so nobody can rename their character to someone else's name
+const portalName = new URLSearchParams(location.search).get("name")?.trim() || "";
+const withPortalName = (app) => (portalName ? { ...app, name: portalName } : app);
 
 const camOrbitBtn = document.getElementById("cam-orbit-btn");
 const camWalkBtn = document.getElementById("cam-walk-btn");
@@ -37,6 +41,7 @@ const interactKeyEl = document.getElementById("interact-key");
 const interactLabelEl = document.getElementById("interact-label");
 
 const walkJoystick = document.getElementById("walk-joystick");
+const emoteBar = document.getElementById("emote-bar");
 const walkJoystickKnob = document.getElementById("walk-joystick-knob");
 const walkJoyUp = document.getElementById("walk-joy-up");
 const walkJoyDown = document.getElementById("walk-joy-down");
@@ -67,6 +72,12 @@ function isMobileViewport() {
   return window.innerWidth <= 768;
 }
 
+function walkHint() {
+  return isMobileViewport()
+    ? "Use the joystick to walk · Drag the screen to look · Tap the button at elevator or props"
+    : "Use WASD / Arrows to walk · Drag to look · Press E at elevator or props";
+}
+
 function resetWalkJoystick() {
   joyPointerId = null;
   walkJoystick?.classList.remove("is-active");
@@ -91,6 +102,9 @@ function syncWalkUI() {
   if (walkEscHintBtn) {
     walkEscHintBtn.hidden = !isWalk || isMobileViewport();
   }
+  // Phones: walking needs the whole screen and the joystick, not the floor panel
+  if (isWalk && isMobileViewport()) setDockExpanded(false);
+  if (emoteBar) emoteBar.hidden = !isWalk;
   if (walkJoystick) {
     walkJoystick.hidden = !(isWalk && isMobileViewport());
     if (walkJoystick.hidden) resetWalkJoystick();
@@ -214,7 +228,7 @@ visitFloorBtn?.addEventListener("click", () => {
     if (explodeSlider) explodeSlider.value = "0";
     engine.setExplodeAmount(0);
     engine.setMode("walk");
-    showToast("Use WASD / Arrows to walk · Drag to look · Press E at elevator or props");
+    showToast(walkHint());
   }
 });
 
@@ -229,14 +243,29 @@ moodButtons.forEach((btn) => {
   });
 });
 
-dockToggleBtn?.addEventListener("click", () => {
-  dockExpanded = !dockExpanded;
+// Walking is first-person, so the player can't see their own emote: a toast confirms it
+const EMOTE_TOASTS = { wave: "👋 Даллалаа", cheer: "🙌 Баярлалаа", jump: "⬆️ Үсэрлээ" };
+emoteBar?.querySelectorAll(".emote-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const kind = btn.dataset.emote;
+    if (mpClient?.sendEmote?.(kind)) showToast(EMOTE_TOASTS[kind] || "", 1200);
+    btn.blur(); // Space/Enter must keep moving the player, not press the button again
+  });
+});
+
+function setDockExpanded(expanded) {
+  dockExpanded = expanded;
   dockWrap?.classList.toggle("is-collapsed", !dockExpanded);
-  dockToggleBtn.setAttribute("aria-expanded", dockExpanded ? "true" : "false");
+  dockToggleBtn?.setAttribute("aria-expanded", dockExpanded ? "true" : "false");
   if (dockToggleLabel) {
     dockToggleLabel.textContent = dockExpanded ? "Hide Floors" : "Show Floors";
   }
-});
+}
+
+dockToggleBtn?.addEventListener("click", () => setDockExpanded(!dockExpanded));
+
+// Phones: the floor panel starts closed so the world fills the screen
+if (isMobileViewport()) setDockExpanded(false);
 
 camOrbitBtn?.addEventListener("click", () => {
   engine.setMode("orbit");
@@ -250,7 +279,7 @@ camWalkBtn?.addEventListener("click", () => {
     engine.setExplodeAmount(0);
     const f = activeFloor > 0 ? activeFloor : 1;
     engine.setActiveFloor(f, { walkInto: true });
-    showToast("Use WASD / Arrows to walk · Drag to look · Press E at elevator or props");
+    showToast(walkHint());
   }
 });
 
@@ -290,15 +319,27 @@ function syncAvatarSwatchDot(app) {
 const characterBuilder = createCharacterBuilderController({
   dialogEl: avatarDialog,
   onChange(app) {
+    app = withPortalName(app);
     engine.setLocalAppearance(app);
     syncAvatarSwatchDot(app);
   },
   onSave(app) {
+    app = withPortalName(app);
     engine.setLocalAppearance(app);
     syncAvatarSwatchDot(app);
     mpClient?.sendProfile?.(app);
   },
 });
+
+// Set before the multiplayer client starts, so the first "hello" already carries the name
+if (portalName) {
+  engine.setLocalAppearance(withPortalName(engine.getLocalAppearance()));
+  const nameInput = avatarDialog?.querySelector(".cb-name-input");
+  if (nameInput) {
+    nameInput.readOnly = true;
+    nameInput.title = "Нэр MCS аккаунтаас ирнэ";
+  }
+}
 
 syncAvatarSwatchDot(engine.getLocalAppearance());
 
