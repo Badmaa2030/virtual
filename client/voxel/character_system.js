@@ -1655,6 +1655,7 @@ export class RemotePlayerManager {
       id: peer.id,
       name: peer.name,
       room: peer.room,
+      anim: peer.anim,
       x: peer.tx,
       z: peer.tz,
       yaw: peer.tyaw,
