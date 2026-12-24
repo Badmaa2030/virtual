@@ -2171,6 +2171,14 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   addGlassWallSeg(frontGroup, pSE[0], pSE[1], pSWM[0], pSWM[1], WALL_H, cm.glass, cm.blackSteel);
   addGlassWallSeg(frontGroup, pSWM[0], pSWM[1], pSWW[0], pSWW[1], WALL_H, cm.glass, cm.blackSteel);
   addGlassWallSeg(frontGroup, pSWW[0], pSWW[1], pWW[0], pWW[1], WALL_H, cm.glass, cm.blackSteel);
+  // Architectural window materials matching the actual 2nd-floor office photo
+  const f2WinWallMat = new THREE.MeshStandardMaterial({ color: "#c4bdb0", roughness: 0.88, metalness: 0.0 });
+  const f2WinBaseMat = new THREE.MeshStandardMaterial({ color: "#b5afa3", roughness: 0.82, metalness: 0.0 });
+  const f2WinSillMat = new THREE.MeshStandardMaterial({ color: "#e4e1d9", roughness: 0.36, metalness: 0.02 });
+  const f2WinFrameMat = new THREE.MeshStandardMaterial({ color: "#1a1d22", roughness: 0.36, metalness: 0.62 });
+  const f2WinHandleMat = new THREE.MeshStandardMaterial({ color: "#90969c", roughness: 0.28, metalness: 0.85 });
+  const f2WinValanceMat = new THREE.MeshStandardMaterial({ color: "#dcdad3", roughness: 0.72, metalness: 0.0 });
+
   // West perimeter wall matching exterior West window opening (z = -12.14..-8.29 framed multi-pane window, solid flanks)
   const [lxWin0, lzWestWall] = invF2(A.xW + 0.16, A.westWinZ0);
   const [lxWin1] = invF2(A.xW + 0.16, A.westWinZ1);
@@ -2178,74 +2186,143 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   {
     const winMidX = (lxWin0 + lxWin1) * 0.5;
     const winSpanX = Math.abs(lxWin1 - lxWin0);
-    // Solid sill & header continuous with flanking white walls (in root so visible in both Orbit & Walk views)
-    addBox(root, winMidX, 0, lzWestWall, winSpanX, 0.67, 0.24, cm.wallSoft);
-    addBox(root, winMidX, 3.06, lzWestWall, winSpanX, WALL_H - 3.06, 0.24, cm.wallSoft);
-    // Tinted transparent window glazing
+    const winSillY = 0.86;
+    const winTopY = 3.04;
+    const winH = winTopY - winSillY;
+    // Solid recessed apron & header matching North windows (deepened inward reveal)
+    addBox(root, winMidX, 0, lzWestWall - 0.10, winSpanX, winSillY, 0.42, f2WinWallMat);
+    addBox(root, winMidX, 0, lzWestWall - 0.315, winSpanX, 0.08, 0.02, f2WinBaseMat, { cast: false });
+    addBox(root, winMidX, winTopY, lzWestWall - 0.10, winSpanX, WALL_H - winTopY, 0.42, f2WinWallMat);
+    // Warm stone overhanging interior window sill ledge
+    addBox(root, winMidX, winSillY - 0.02, lzWestWall - 0.12, winSpanX + 0.08, 0.048, 0.46, f2WinSillMat);
+    // Slim top roller-blind headbox tucked inside reveal
+    addBox(root, winMidX, winTopY - 0.08, lzWestWall - 0.22, winSpanX - 0.06, 0.075, 0.09, f2WinValanceMat, { cast: false });
+    // Tinted transparent window glazing recessed back inside the reveal
     const westGlassMat = new THREE.MeshPhysicalMaterial({
-      color: "#c8e3f6",
+      color: "#cce4f6",
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.40,
       roughness: 0.08,
-      metalness: 0.12,
+      metalness: 0.14,
       depthWrite: false,
     });
-    addBox(root, winMidX, 0.72, lzWestWall, winSpanX - 0.08, 2.34, 0.05, westGlassMat, { cast: false });
-    // Black-steel outer frame, horizontal transom (matching North windows at y=1.62), and 2 vertical mullions (3 panes)
-    addBox(root, winMidX, 0.67, lzWestWall, winSpanX + 0.04, 0.08, 0.22, cm.blackSteel);
-    addBox(root, winMidX, 3.02, lzWestWall, winSpanX + 0.04, 0.08, 0.20, cm.blackSteel);
-    addBox(root, winMidX, 1.62, lzWestWall, winSpanX - 0.06, 0.07, 0.14, cm.blackSteel, { cast: false });
+    addBox(root, winMidX, winSillY + 0.04, lzWestWall + 0.04, winSpanX - 0.08, winH - 0.06, 0.04, westGlassMat, { cast: false });
+    // Matte-black anodized aluminum outer frame, horizontal transom (y=1.52), and 2 vertical mullions (3 panes)
+    addBox(root, winMidX, winSillY + 0.01, lzWestWall + 0.01, winSpanX + 0.02, 0.075, 0.12, f2WinFrameMat);
+    addBox(root, winMidX, winTopY - 0.06, lzWestWall + 0.01, winSpanX + 0.02, 0.075, 0.12, f2WinFrameMat);
+    addBox(root, winMidX, 1.52, lzWestWall + 0.0, winSpanX - 0.06, 0.065, 0.09, f2WinFrameMat, { cast: false });
     for (const f of [0, 1 / 3, 2 / 3, 1]) {
       const mx = lxWin0 + (lxWin1 - lxWin0) * f;
       const isEdge = f === 0 || f === 1;
-      addBox(root, mx, 0.71, lzWestWall, isEdge ? 0.08 : 0.06, 2.35, isEdge ? 0.18 : 0.13, cm.blackSteel, { cast: isEdge });
+      addBox(root, mx, winSillY + 0.04, lzWestWall + 0.01, isEdge ? 0.075 : 0.06, winH - 0.04, isEdge ? 0.12 : 0.095, f2WinFrameMat, { cast: isEdge });
+      if (!isEdge) {
+        addBox(root, mx + 0.055, 1.44, lzWestWall - 0.045, 0.022, 0.12, 0.036, f2WinHandleMat, { cast: false });
+      }
     }
-    f2Colliders.push({ x: winMidX, z: lzWestWall, hw: winSpanX * 0.5, hd: 0.15 });
+    f2Colliders.push({ x: winMidX, z: lzWestWall - 0.10, hw: winSpanX * 0.5, hd: 0.24 });
   }
   addWallSeg(root, lxWin1, lzWestWall, pWW[0], lzWestWall, WALL_H, 0.24, cm.wallSoft, { colliders: f2Colliders });
 
-  // 4 tall black-framed 2-pane windows on North wall (West of stacked Elevator Shaft, matching exterior North rhythm)
+  // 4 tall deeply recessed matte-black-framed 2-bay windows on North wall (matching the actual 2nd-floor office photo)
   const winCityTex = makeSignTexture(256, 384, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#7cb0dc");
-    grad.addColorStop(0.55, "#b7d6ee");
-    grad.addColorStop(1, "#dbe6ee");
+    grad.addColorStop(0, "#5ea4e6");
+    grad.addColorStop(0.45, "#a6d2f5");
+    grad.addColorStop(1, "#dceefa");
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
-    const bldgs = [
-      [8, 130, 58, 254, "#6886a3"],
-      [74, 92, 66, 292, "#7f9bb8"],
-      [148, 148, 52, 236, "#5e7a96"],
-      [206, 114, 46, 270, "#8aa4be"],
-    ];
-    for (const [bx, by, bw, bh, bc] of bldgs) {
-      g.fillStyle = bc;
+    // Modern blue-glass office tower curtain wall across the street (visible in reference photo)
+    const drawGlassTower = (bx, by, bw, bh, baseCol, mullionCol, lightCol) => {
+      g.fillStyle = baseCol;
       g.fillRect(bx, by, bw, bh);
-      g.fillStyle = "rgba(218,238,255,0.45)";
-      for (let ry = by + 10; ry < h - 10; ry += 18) {
-        for (let rx = bx + 6; rx < bx + bw - 8; rx += 12) {
-          g.fillRect(rx, ry, 7, 10);
-        }
+      // Horizontal floor spandrel bands & reflective panes
+      for (let ry = by + 6; ry < h; ry += 28) {
+        g.fillStyle = lightCol;
+        g.fillRect(bx + 3, ry + 5, bw - 6, 17);
+        g.fillStyle = "rgba(255,255,255,0.34)";
+        g.fillRect(bx + 3, ry + 5, Math.floor((bw - 6) * 0.38), 17);
+        g.fillStyle = mullionCol;
+        g.fillRect(bx, ry, bw, 5);
       }
-    }
+      // Crisp vertical aluminum mullions
+      g.fillStyle = mullionCol;
+      for (let rx = bx; rx <= bx + bw; rx += 22) {
+        g.fillRect(rx, by, 3, bh);
+      }
+    };
+    drawGlassTower(6, 78, 86, 306, "#346ca6", "#204369", "#69aae2");
+    drawGlassTower(104, 34, 146, 350, "#4681ba", "#284f75", "#86beef");
   });
   const winGlassMat = new THREE.MeshStandardMaterial({
     map: winCityTex,
     emissiveMap: winCityTex,
-    emissive: "#a8d2f0",
-    emissiveIntensity: 0.24,
-    roughness: 0.14,
-    metalness: 0.12,
+    emissive: "#8ecbff",
+    emissiveIntensity: 0.42,
+    roughness: 0.12,
+    metalness: 0.10,
   });
-  for (const wxWin of [2.1, -2.5, -7.1, -11.7]) {
-    const [, wz] = invF2(wxWin, A.zN + 0.16);
-    addBox(root, pNW[0] + 0.12, 0.72, wz, 0.06, 2.38, 1.84, winGlassMat, { cast: false });
-    addBox(root, pNW[0] + 0.16, 3.06, wz, 0.14, 0.09, 1.98, cm.blackSteel);
-    addBox(root, pNW[0] + 0.16, 0.67, wz, 0.16, 0.08, 2.02, cm.blackSteel);
-    addBox(root, pNW[0] + 0.16, 0.72, wz - 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
-    addBox(root, pNW[0] + 0.16, 0.72, wz + 0.94, 0.14, 2.38, 0.08, cm.blackSteel);
-    addBox(root, pNW[0] + 0.16, 1.62, wz, 0.12, 0.07, 1.86, cm.blackSteel, { cast: false });
-    addBox(root, pNW[0] + 0.16, 0.72, wz, 0.11, 2.38, 0.06, cm.blackSteel, { cast: false });
+
+  // Recessed warm-greige perimeter wall bay along North wall (west of Elevator Shaft to West wall)
+  {
+    const nWinCenters = [2.1, -2.5, -7.1, -11.7].map((wxWin) => invF2(wxWin, A.zN + 0.16)[1]).sort((a, b) => a - b);
+    const nWinHalfW = 0.615; // 1.23 local Z -> ~1.58 m wide (tall vertical 2:3 ratio matching reference photo)
+    const nSillY = 0.86;
+    const nTopY = 3.04;
+    const nWinH = nTopY - nSillY;
+    const pierX0 = pNW[0] + 0.08;
+    const pierX1 = pNW[0] + 0.38; // ~0.40 m world deep recessed architectural reveal
+    const pierD = pierX1 - pierX0;
+    const pierMidX = (pierX0 + pierX1) * 0.5;
+    const nWallZ0 = invF2(A.elevShaftX0, A.elevDoorZ)[1];
+    const nWallZ1 = pNW[1];
+
+    // Continuous recessed lower apron & upper header soffit across the entire North open-office wall
+    const fullLenZ = nWallZ1 - nWallZ0;
+    const fullMidZ = (nWallZ0 + nWallZ1) * 0.5;
+    addBox(root, pierMidX, 0, fullMidZ, pierD, nSillY, fullLenZ, f2WinWallMat);
+    addBox(root, pierX1 + 0.008, 0, fullMidZ, 0.016, 0.08, fullLenZ, f2WinBaseMat, { cast: false });
+    addBox(root, pierMidX, nTopY, fullMidZ, pierD, WALL_H - nTopY, fullLenZ, f2WinWallMat);
+
+    // Solid full-height structural piers BETWEEN the recessed window openings
+    let cursorZ = nWallZ0;
+    for (const wz of nWinCenters) {
+      const openZ0 = wz - nWinHalfW;
+      const openZ1 = wz + nWinHalfW;
+      if (openZ0 > cursorZ + 0.04) {
+        const pLen = openZ0 - cursorZ;
+        const pMid = (cursorZ + openZ0) * 0.5;
+        addBox(root, pierMidX, nSillY, pMid, pierD, nWinH, pLen, f2WinWallMat);
+      }
+      cursorZ = openZ1;
+    }
+    if (nWallZ1 > cursorZ + 0.04) {
+      const pLen = nWallZ1 - cursorZ;
+      const pMid = (cursorZ + nWallZ1) * 0.5;
+      addBox(root, pierMidX, nSillY, pMid, pierD, nWinH, pLen, f2WinWallMat);
+    }
+
+    // Individual recessed window units (placed cleanly in front of pNW[0]+0.12 solid wall inner face, still recessed inside pNW[0]+0.38 reveal!)
+    const openW = nWinHalfW * 2;
+    const glassX = pNW[0] + 0.148; // Spans +0.133..+0.163 — completely clear of solid white wall (+0.12)!
+    const frameX = pNW[0] + 0.195; // Spans +0.155..+0.235 — cleanly frames glass & recessed inside +0.38 pier!
+    for (const wz of nWinCenters) {
+      // Daylight exterior blue-sky & glass-tower backdrop visible across every pane
+      addBox(root, glassX, nSillY + 0.03, wz, 0.03, nWinH - 0.04, openW - 0.04, winGlassMat, { cast: false });
+      // Crisp pale warm-white stone interior window sill with subtle overhanging lip
+      addBox(root, pierMidX + 0.025, nSillY - 0.022, wz, pierD + 0.08, 0.048, openW + 0.08, f2WinSillMat);
+      // Slim matte off-white roller-blind headbox tucked inside top of reveal
+      addBox(root, pNW[0] + 0.285, nTopY - 0.08, wz, 0.08, 0.075, openW - 0.04, f2WinValanceMat, { cast: false });
+      // Outer dark charcoal-black anodized aluminum perimeter frame
+      addBox(root, frameX, nTopY - 0.055, wz, 0.08, 0.075, openW + 0.01, f2WinFrameMat);
+      addBox(root, frameX, nSillY + 0.012, wz, 0.08, 0.072, openW + 0.01, f2WinFrameMat);
+      addBox(root, frameX, nSillY + 0.04, wz - nWinHalfW + 0.032, 0.08, nWinH - 0.06, 0.07, f2WinFrameMat);
+      addBox(root, frameX, nSillY + 0.04, wz + nWinHalfW - 0.032, 0.08, nWinH - 0.06, 0.07, f2WinFrameMat);
+      // Inner casement sash frame, thick center vertical mullion & lower horizontal transom (y=1.52)
+      addBox(root, frameX + 0.016, 1.52, wz, 0.075, 0.064, openW - 0.09, f2WinFrameMat, { cast: false });
+      addBox(root, frameX + 0.018, nSillY + 0.04, wz, 0.08, nWinH - 0.06, 0.068, f2WinFrameMat, { cast: false });
+      // Brushed dark-silver casement tilt/turn lever handle on right side of center mullion
+      addBox(root, frameX + 0.065, 1.44, wz + 0.055, 0.03, 0.115, 0.02, f2WinHandleMat, { cast: false });
+    }
   }
 
   // ── Stacked Vertical Core: NE Staircase (x=9.81..13.55, z=-14.8..-5.99) + Recessed Twin Elevators (x=4.71..9.81, z=-14.8..-10.67) ──
@@ -3615,7 +3692,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       }
     };
 
-    // Helper: full-height 3-tier dark-bronze-framed viewing window (matching both reference photos)
+    // Helper: full-height dark-bronze-framed clear viewing window (unobstructed glass, no horizontal divider bars)
     const addTallBronzeWindow = (x0, z0, x1, z1, h = f2PartH, { addCol = true } = {}) => {
       const dx = x1 - x0;
       const dz = z1 - z0;
@@ -3630,9 +3707,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       addBox(g, 0, 0, 0, len + 0.02, 0.044, 0.115, f2BronzeMat, { cast: false });
       addBox(g, -len * 0.5 + 0.024, 0, 0, 0.048, h, 0.115, f2BronzeMat, { cast: false });
       addBox(g, len * 0.5 - 0.024, 0, 0, 0.048, h, 0.115, f2BronzeMat, { cast: false });
-      // Crisp 3-tier horizontal dark-bronze transom (upper) & knee rail (lower) matching reference photos
-      addBox(g, 0, h * 0.77, 0, len - 0.04, 0.026, 0.062, f2BronzeMat, { cast: false });
-      addBox(g, 0, h * 0.23, 0, len - 0.04, 0.026, 0.062, f2BronzeMat, { cast: false });
       root.add(g);
       if (addCol) {
         colliders.push({
@@ -3664,11 +3738,11 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     addWallSeg(root, cfX0, cfZ0, northGlassX0, cfZ0, f2PartH, wallThick, cfWallMat, { colliders });
     addBox(root, (cfX0 + northGlassX0) * 0.5, 0.02, cfZ0 - wallThick * 0.5 - 0.008, northGlassX0 - cfX0, 0.088, 0.018, cfBaseboardMat, { cast: false });
 
-    // 3. NORTH corridor facade: two outer 3-tier dark-bronze glass bays flanking a solid central plaster wall
-    addF2GlassSeg(northGlassX0, cfZ0, northMidX0, cfZ0, f2PartH, true);
+    // 3. NORTH corridor facade: two full-height dark-bronze glass bays (no horizontal bars) flanking a solid central plaster wall
+    addTallBronzeWindow(northGlassX0, cfZ0, northMidX0, cfZ0, f2PartH);
     addWallSeg(root, northMidX0, cfZ0, northMidX1, cfZ0, f2PartH, wallThick, cfWallMat, { colliders });
     addBox(root, (northMidX0 + northMidX1) * 0.5, 0.02, cfZ0 - wallThick * 0.5 - 0.008, northMidX1 - northMidX0, 0.088, 0.018, cfBaseboardMat, { cast: false });
-    addF2GlassSeg(northMidX1, cfZ0, northGlassX1, cfZ0, f2PartH, true);
+    addTallBronzeWindow(northMidX1, cfZ0, northGlassX1, cfZ0, f2PartH);
 
     // 4. NORTH-EAST tighter angled/rounded warm-cream plaster corner (matching red corner marking & Photo 2)
     // Runs cleanly North from East viewing window (cfX1, eastWinZ0), turns around a compact 0.80 m corner, and joins the North glass partition
@@ -3687,39 +3761,33 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     neCurvePts.push([northGlassX1, cfZ0]);
     addCurvedPlasterWall(neCurvePts, [neCornerCX, neCornerCZ], f2PartH, wallThick, { addCol: true });
 
-    // 5. EAST 3-tier dark-bronze-framed viewing window (Photo 2 center-right window looking directly at glowing blue TV!)
-    addTallBronzeWindow(cfX1, eastWinZ0, cfX1, eastWinZ1, f2PartH);
-
-    // 6. EAST flat plaster corner pier from East viewing window to crisp 90° entrance corner (cfX1, cfZ1)
-    addWallSeg(root, cfX1, eastWinZ1, cfX1, cfZ1 + wallThick * 0.5, f2PartH, wallThick, cfWallMat, { colliders });
-    addBox(root, cfX1 + wallThick * 0.5 + 0.008, 0.02, (eastWinZ1 + cfZ1 + wallThick * 0.5) * 0.5, 0.018, 0.088, (cfZ1 + wallThick * 0.5) - eastWinZ1, cfBaseboardMat, { cast: false });
-
-    // 7. SOUTH-EAST flat warm-cream plaster wall from crisp corner (cfX1, cfZ1) to right edge of entrance doorway (doorX1, cfZ1)
-    addWallSeg(root, doorX1, cfZ1, cfX1, cfZ1, f2PartH, wallThick, cfWallMat, { colliders });
-    addBox(root, (doorX1 + cfX1 + wallThick * 0.5) * 0.5, 0.02, cfZ1 + wallThick * 0.5 + 0.008, (cfX1 + wallThick * 0.5) - doorX1, 0.088, 0.018, cfBaseboardMat, { cast: false });
-
-    // 8. CONFERENCE ROOM ENTRANCE DOORWAY (doorX0..doorX1 at z = cfZ1, matching Photo 2!)
+    // 5. CONFERENCE ROOM ENTRANCE DOORWAY on cfX1 (red arrow position: z = -4.48..-3.46, between NE curved wall & crisp corner)
+    const eastDoorZ0 = -4.48; // Right hinge edge (near NE curved wall)
+    const eastDoorZ1 = -3.46; // Left handle edge (1.02 m clear width, beside booking tablet pier)
+    const eastDoorW = eastDoorZ1 - eastDoorZ0;
+    const eastDoorMidZ = (eastDoorZ0 + eastDoorZ1) * 0.5;
+    // Short flat plaster return connecting NE curve end (eastWinZ0 = -4.65) to door hinge jamb
+    addWallSeg(root, cfX1, eastWinZ0, cfX1, eastDoorZ0, f2PartH, wallThick, cfWallMat, { colliders });
+    addBox(root, cfX1 + wallThick * 0.5 + 0.008, 0.02, (eastWinZ0 + eastDoorZ0) * 0.5, 0.018, 0.088, eastDoorZ0 - eastWinZ0, cfBaseboardMat, { cast: false });
     // Slim dark-bronze full-height perimeter door frame (left jamb, right jamb, top header lintel)
-    const cfDoorW = doorX1 - doorX0;
-    const cfDoorMidX = (doorX0 + doorX1) * 0.5;
-    addBox(root, cfDoorMidX, f2PartH - 0.044, cfZ1, cfDoorW + 0.04, 0.046, wallThick + 0.012, f2BronzeMat, { cast: false });
-    addBox(root, doorX0 + 0.022, 0.02, cfZ1, 0.044, f2PartH - 0.02, wallThick + 0.012, f2BronzeMat, { cast: false });
-    addBox(root, doorX1 - 0.022, 0.02, cfZ1, 0.044, f2PartH - 0.02, wallThick + 0.012, f2BronzeMat, { cast: false });
-    // Brushed metal floor pivot closer plate embedded flush on oak floor at right hinge edge
-    addBox(root, doorX1 - 0.065, 0.012, cfZ1, 0.13, 0.014, 0.22, f2ChromeMat, { cast: false });
+    addBox(root, cfX1, f2PartH - 0.044, eastDoorMidZ, wallThick + 0.012, 0.046, eastDoorW + 0.04, f2BronzeMat, { cast: false });
+    addBox(root, cfX1, 0.02, eastDoorZ0 + 0.022, wallThick + 0.012, f2PartH - 0.02, 0.044, f2BronzeMat, { cast: false });
+    addBox(root, cfX1, 0.02, eastDoorZ1 - 0.022, wallThick + 0.012, f2PartH - 0.02, 0.044, f2BronzeMat, { cast: false });
+    // Brushed metal floor pivot closer plate embedded flush on oak floor at hinge edge (eastDoorZ0)
+    addBox(root, cfX1, 0.012, eastDoorZ0 + 0.065, 0.22, 0.014, 0.13, f2ChromeMat, { cast: false });
 
-    // Full-height clear glass pivot entrance door leaf hinged on the right (doorX1), swung gently inward (~26°)
-    const cfLeafW = cfDoorW - 0.08;
+    // Full-height clear glass pivot entrance door leaf hinged at eastDoorZ0, swung gently inward (-X) into Conference Room
+    const cfLeafW = eastDoorW - 0.08;
     const cfDoorPivot = new THREE.Group();
-    cfDoorPivot.position.set(doorX1 - 0.04, 0.02, cfZ1);
-    cfDoorPivot.rotation.y = -0.45; // Swings free left edge smoothly inward (-Z) into the Conference Room
+    cfDoorPivot.position.set(cfX1, 0.02, eastDoorZ0 + 0.04);
+    cfDoorPivot.rotation.y = Math.PI * 0.5 - 0.45; // Local -X points along +Z when closed; -0.45 swings free edge inward (-X)
     addBox(cfDoorPivot, -cfLeafW * 0.5, 0.02, 0, cfLeafW, f2PartH - 0.09, 0.024, cfTallGlassMat, { cast: false });
     // Subtle dark-bronze vertical stiles on leaf edges + slim chrome top & bottom pivot patch fittings
     addBox(cfDoorPivot, -0.012, 0.02, 0, 0.024, f2PartH - 0.09, 0.032, f2BronzeMat, { cast: false });
     addBox(cfDoorPivot, -cfLeafW + 0.012, 0.02, 0, 0.024, f2PartH - 0.09, 0.032, f2BronzeMat, { cast: false });
     addBox(cfDoorPivot, -0.07, 0.02, 0, 0.13, 0.055, 0.046, f2ChromeMat, { cast: false });
     addBox(cfDoorPivot, -0.07, f2PartH - 0.125, 0, 0.13, 0.055, 0.046, f2ChromeMat, { cast: false });
-    // Tall matte dark-bronze double-sided tubular H-pull handles near the left edge (matching Photo 2!)
+    // Tall matte dark-bronze double-sided tubular H-pull handles near the left free edge
     const pullLocalX = -cfLeafW + 0.14;
     for (const side of [-1, 1]) {
       addBox(cfDoorPivot, pullLocalX, 0.70, side * 0.056, 0.032, 0.98, 0.032, f2HandleMat, { cast: false });
@@ -3729,13 +3797,13 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     }
     root.add(cfDoorPivot);
 
-    // 9. NARROW LEFT DOOR JAMB + GLOWING BLUE ROOM-BOOKING TOUCHSCREEN TABLET + LIGHT SWITCH + MONSTERA PLANT (Photo 2!)
-    addWallSeg(root, sofaWallX1, cfZ1, doorX0, cfZ1, f2PartH, wallThick, cfWallMat, { colliders });
-    addBox(root, (sofaWallX1 + doorX0) * 0.5, 0.02, cfZ1 + wallThick * 0.5 + 0.008, doorX0 - sofaWallX1, 0.088, 0.018, cfBaseboardMat, { cast: false });
+    // 6. EAST flat plaster corner pier (eastDoorZ1..cfZ1) + GLOWING BLUE BOOKING TABLET + LIGHT SWITCH + MONSTERA PLANT
+    addWallSeg(root, cfX1, eastDoorZ1, cfX1, cfZ1 + wallThick * 0.5, f2PartH, wallThick, cfWallMat, { colliders });
+    addBox(root, cfX1 + wallThick * 0.5 + 0.008, 0.02, (eastDoorZ1 + cfZ1 + wallThick * 0.5) * 0.5, 0.018, 0.088, (cfZ1 + wallThick * 0.5) - eastDoorZ1, cfBaseboardMat, { cast: false });
 
-    // Glowing blue conference-room booking touchscreen tablet mounted on the narrow jamb beside the door handle
-    const tabletX = (sofaWallX1 + doorX0) * 0.5 + 0.02;
-    const tabletZ = cfZ1 + wallThick * 0.5 + 0.014;
+    const tabletGroup = new THREE.Group();
+    tabletGroup.position.set(cfX1 + wallThick * 0.5 + 0.014, 0, eastDoorZ1 + 0.24);
+    tabletGroup.rotation.y = Math.PI * 0.5;
     const bookingTex = makeSignTexture(192, 128, (g, w, h) => {
       const bg = g.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, "#1064c9");
@@ -3756,7 +3824,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       g.fillStyle = "rgba(255,255,255,0.82)";
       g.font = "600 11px sans-serif";
       g.fillText("TECHPACK SYNC", 16, 82);
-      // Timeline status bar
       g.fillStyle = "rgba(255,255,255,0.24)";
       g.fillRect(16, 102, w - 32, 10);
       g.fillStyle = "#5ff5ff";
@@ -3770,17 +3837,16 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       roughness: 0.16,
       metalness: 0.08,
     });
-    addBox(root, tabletX, 1.32, tabletZ, 0.19, 0.135, 0.022, cm.blackSteel, { cast: false });
-    addBox(root, tabletX, 1.328, tabletZ + 0.011, 0.172, 0.118, 0.006, bookingMat, { cast: false });
-    // Subtle cyan LED side glow strip along tablet frame
-    addBox(root, tabletX + 0.096, 1.325, tabletZ, 0.006, 0.125, 0.018, new THREE.MeshStandardMaterial({ color: "#58d4ff", emissive: "#3ec8ff", emissiveIntensity: 1.3 }), { cast: false });
-
+    addBox(tabletGroup, 0, 1.32, 0, 0.19, 0.135, 0.022, cm.blackSteel, { cast: false });
+    addBox(tabletGroup, 0, 1.328, 0.011, 0.172, 0.118, 0.006, bookingMat, { cast: false });
+    addBox(tabletGroup, 0.096, 1.325, 0, 0.006, 0.125, 0.018, new THREE.MeshStandardMaterial({ color: "#58d4ff", emissive: "#3ec8ff", emissiveIntensity: 1.3 }), { cast: false });
     // Pale matte wall light switch plate directly below the booking tablet
-    addBox(root, tabletX, 1.04, tabletZ - 0.004, 0.086, 0.086, 0.014, new THREE.MeshStandardMaterial({ color: "#dcd7ce", roughness: 0.55 }), { cast: false });
-    addBox(root, tabletX - 0.015, 1.058, tabletZ + 0.004, 0.022, 0.048, 0.006, new THREE.MeshStandardMaterial({ color: "#cbc5bb", roughness: 0.5 }), { cast: false });
-    addBox(root, tabletX + 0.015, 1.058, tabletZ + 0.004, 0.022, 0.048, 0.006, new THREE.MeshStandardMaterial({ color: "#cbc5bb", roughness: 0.5 }), { cast: false });
+    addBox(tabletGroup, 0, 1.04, -0.004, 0.086, 0.086, 0.014, new THREE.MeshStandardMaterial({ color: "#dcd7ce", roughness: 0.55 }), { cast: false });
+    addBox(tabletGroup, -0.015, 1.058, 0.004, 0.022, 0.048, 0.006, new THREE.MeshStandardMaterial({ color: "#cbc5bb", roughness: 0.5 }), { cast: false });
+    addBox(tabletGroup, 0.015, 1.058, 0.004, 0.022, 0.048, 0.006, new THREE.MeshStandardMaterial({ color: "#cbc5bb", roughness: 0.5 }), { cast: false });
+    root.add(tabletGroup);
 
-    // Custom lush potted Monstera deliciosa plant in dark charcoal ribbed planter right beside the doorway jamb
+    // Custom lush potted Monstera deliciosa plant in dark charcoal ribbed planter beside the doorway tablet pier
     const addMonsteraPlant = (mx, mz) => {
       const mg = new THREE.Group();
       mg.position.set(mx, 0.02, mz);
@@ -3791,7 +3857,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       const leafMat = new THREE.MeshStandardMaterial({ color: "#235c2c", roughness: 0.42, metalness: 0.04, side: THREE.DoubleSide });
       const leafBrightMat = new THREE.MeshStandardMaterial({ color: "#2e7037", roughness: 0.44, metalness: 0.04, side: THREE.DoubleSide });
 
-      // Tapered saucer + dark charcoal planter body + subtle vertical flute ribs
       const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.13, 0.026, 16), potRibMat);
       saucer.position.y = 0.013;
       mg.add(saucer);
@@ -3811,7 +3876,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       soil.position.y = 0.35;
       mg.add(soil);
 
-      // Sculpted heart-shaped fenestrated Monstera leaf geometry
       const leafShape = new THREE.Shape();
       leafShape.moveTo(0, 0);
       leafShape.bezierCurveTo(0.09, -0.02, 0.13, 0.06, 0.11, 0.14);
@@ -3856,7 +3920,18 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
       });
       root.add(mg);
     };
-    addMonsteraPlant(1.16, cfZ1 + 0.32);
+    addMonsteraPlant(cfX1 + 0.34, eastDoorZ1 + 0.26);
+
+    // 7. SOUTH-EAST flat warm-cream plaster wall from crisp corner (cfX1, cfZ1) to right edge of restored viewing window (doorX1, cfZ1)
+    addWallSeg(root, doorX1, cfZ1, cfX1, cfZ1, f2PartH, wallThick, cfWallMat, { colliders });
+    addBox(root, (doorX1 + cfX1 + wallThick * 0.5) * 0.5, 0.02, cfZ1 + wallThick * 0.5 + 0.008, (cfX1 + wallThick * 0.5) - doorX1, 0.088, 0.018, cfBaseboardMat, { cast: false });
+
+    // 8. RESTORED 3-TIER DARK-BRONZE VIEWING WINDOW on cfZ1 (doorX0..doorX1, matching original partition design & reference photos)
+    addTallBronzeWindow(doorX0, cfZ1, doorX1, cfZ1, f2PartH);
+
+    // 9. SOUTH-EAST short plaster pier joining viewing window back to sofa wall (sofaWallX1..doorX0)
+    addWallSeg(root, sofaWallX1, cfZ1, doorX0, cfZ1, f2PartH, wallThick, cfWallMat, { colliders });
+    addBox(root, (sofaWallX1 + doorX0) * 0.5, 0.02, cfZ1 + wallThick * 0.5 + 0.008, doorX0 - sofaWallX1, 0.088, 0.018, cfBaseboardMat, { cast: false });
 
     // 10. SOUTH center solid warm-cream drywall behind the two lounge sofas + exterior baseboard + interior beige wall board (Photo 1!)
     addWallSeg(root, winL1X, cfZ1, sofaWallX1, cfZ1, f2PartH, wallThick, cfWallMat, { colliders });
@@ -4104,7 +4179,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     addBox(roofCapGroup, tbX, WALL_H - 0.06, tbZ, 0.86, 0.05, 0.86, f2WhiteMat, { cast: false });
     for (const [lx, lz] of [
       [tbX - 1.5, tbZ - 0.6], [tbX + 1.5, tbZ - 0.6], [tbX - 1.5, tbZ + 0.6], [tbX + 1.5, tbZ + 0.6],
-      [cfDoorMidX, cfZ1 + 0.75], [cfX1 + 0.75, eastWinZ1], [cfX1 + 0.75, eastWinZ0 - 0.4],
+      [cfX1 + 0.75, eastDoorMidZ], [cfX1 + 0.75, eastWinZ1], [cfX1 + 0.75, eastWinZ0 - 0.4],
     ]) {
       const dl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), cm.warmLed);
       dl.position.set(lx, WALL_H - 0.07, lz);
@@ -4115,8 +4190,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     colliders.push({ x: sofaMidX, z: sofaZ, hw: 1.18, hd: 0.42 });
     interactives.push({
       floor: 2,
-      x: cfDoorMidX,
-      z: cfZ1 + 0.62,
+      x: cfX1 + 0.62,
+      z: eastDoorMidZ,
       label: "Conference Room Booking Panel",
       message: "2F Main Conference Room · TechPack Sync (14:00–15:30). Walk through the glass pivot door to enter.",
       soundKind: "chime",
@@ -4212,49 +4287,65 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   addFloor2DeskRun(px(896), pz(616), angDeskW, angDeskL, 3, 3, { horizontal: false, rotY: -0.36 });
   f2Colliders.push({ x: px(896), z: pz(616), hw: 0.72, hd: angDeskL * 0.48 });
 
-  // Plush grey bean bags: 2 positioned comfortably inside NE corner below Reception wall + 1 in NW corner
+  // Plush grey bean bags matching Floor 14's sculpted slouchy design (keeping existing grey colors unchanged)
   const addGreyBeanBag = (bx, bz, rotY = 0, shade = "#7d848b", scale = 1.0) => {
     const g = new THREE.Group();
     g.position.set(bx, 0.02, bz);
     g.rotation.y = rotY;
     g.scale.setScalar(scale);
-    const mat = new THREE.MeshStandardMaterial({ color: shade, roughness: 0.94, metalness: 0.0 });
-    const seamMat = new THREE.MeshStandardMaterial({ color: "#5c6269", roughness: 0.96, metalness: 0.0 });
 
-    // Grounded plush base cushion
-    const base = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 12), mat);
-    base.scale.set(1.06, 0.56, 1.12);
-    base.position.set(0, 0.22, 0.04);
-    base.castShadow = true;
-    base.receiveShadow = true;
-    g.add(base);
+    const fabricTex = makeSignTexture(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 480; i++) {
+        const pxT = (i * 61 + 5) % w;
+        const pyT = (i * 103 + 17) % h;
+        ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.07)" : "rgba(24,28,32,0.11)";
+        ctx.fillRect(pxT, pyT, 3, 2);
+      }
+    }, { repeat: true });
+    fabricTex.repeat.set(3, 3);
+    const bagMat = new THREE.MeshStandardMaterial({ map: fabricTex, roughness: 0.91, metalness: 0.02 });
 
-    // Slouched teardrop backrest puff
-    const back = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), mat);
-    back.scale.set(1.08, 1.02, 0.82);
-    back.position.set(0, 0.44, -0.22);
-    back.rotation.x = -0.28;
-    back.castShadow = true;
-    back.receiveShadow = true;
-    g.add(back);
-
-    // Subtle center top seam accent band
-    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.014, 6, 18, Math.PI), seamMat);
-    seam.position.set(0, 0.34, -0.02);
-    seam.rotation.x = Math.PI * 0.25;
-    seam.rotation.y = Math.PI * 0.5;
-    g.add(seam);
-
+    const geom = new THREE.SphereGeometry(0.58, 28, 20);
+    const pos = geom.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let vx = pos.getX(i);
+      let vy = pos.getY(i);
+      let vz = pos.getZ(i);
+      vz *= 1.16;
+      vx *= 1.04;
+      const th = Math.atan2(vz, vx);
+      const rNorm = Math.hypot(vx, vz) / 0.62;
+      if (vy < 0) {
+        vy *= 0.42;
+        const bulge = 1 + 0.14 * (1 - Math.abs(vy) / 0.25);
+        vx *= bulge;
+        vz *= bulge;
+      } else {
+        const backBoost = Math.max(0, -vz / 0.66) * 0.22;
+        const seatDist = Math.hypot(vx * 1.05, (vz - 0.10) * 1.15);
+        const seatDimple = Math.exp(-seatDist * seatDist * 7.5) * 0.20;
+        const wrinkles = Math.sin(th * 7 + rNorm * 4.5) * 0.018 * Math.min(1, rNorm)
+                       + Math.cos(th * 11 - rNorm * 3.0) * 0.011 * Math.min(1, rNorm);
+        vy = vy * 0.72 + backBoost - seatDimple + wrinkles;
+      }
+      pos.setXYZ(i, vx, Math.max(-0.22, vy), vz);
+    }
+    geom.computeVertexNormals();
+    const mesh = new THREE.Mesh(geom, bagMat);
+    mesh.position.y = 0.22;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
     root.add(g);
   };
   addGreyBeanBag(px(506), pz(394), 0.16, "#7f868d", 0.85);
   addGreyBeanBag(px(566), pz(394), -0.16, "#727980", 0.85);
   addGreyBeanBag(px(482), pz(842), 0.55, "#787f86", 0.90);
-  // Signature vibrant red lounge bean bag in the Open Office zone outside the Conference Room entrance (matching Photo 2!)
-  addGreyBeanBag(1.85, -0.78, -0.52, "#b8242b", 0.96);
 
-  // North-wall PP055 smart parcel locker (nudged cleanly clear of Row 5 & North window)
-  addPPBoxLocker(root, px(458), pz(798), Math.PI * 0.5, "PP055", colliders, { scaleXZ: 0.80, scaleY: 0.96 });
+  // North-wall PP055 smart parcel locker (flush against the recessed North wall pier, clear of Window 4 & Row 5)
+  addPPBoxLocker(root, px(458) + 0.25, pz(818), Math.PI * 0.5, "PP055", colliders, { scaleXZ: 0.80, scaleY: 0.96 });
   // Designated purple-marked PPbox smart parcel locker beside the south structural column facing into the open office
   addPPBoxLocker(root, px(906), pz(538), -Math.PI * 0.5, "PP056", colliders, { scaleXZ: 0.80, scaleY: 0.96 });
 
