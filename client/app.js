@@ -18,8 +18,10 @@ const dockToggleBtn = document.getElementById("dock-toggle-btn");
 const dockToggleLabel = document.getElementById("dock-toggle-label");
 // Name from the MCS portal link (?name=С.Цацрал): shown on this player's nameplate and
 // locked, so nobody can rename their character to someone else's name
-const portalName = new URLSearchParams(location.search).get("name")?.trim() || "";
-const withPortalName = (app) => (portalName ? { ...app, name: portalName } : app);
+const portalName =
+  new URLSearchParams(location.search).get("name")?.trim() || "";
+const withPortalName = (app) =>
+  portalName ? { ...app, name: portalName } : app;
 
 const camOrbitBtn = document.getElementById("cam-orbit-btn");
 const camWalkBtn = document.getElementById("cam-walk-btn");
@@ -58,6 +60,7 @@ let dockExpanded = true;
 let sawTouchInput = false;
 let joyPointerId = null;
 let mpClient = null;
+let autoWalkOn = false;
 
 function showToast(text, durationMs = 3600) {
   if (!text || !weaveToast) return;
@@ -108,6 +111,7 @@ function syncWalkUI() {
   // Phones keep only the floor buttons while walking, so switching floors stays one tap away
   document.body.classList.toggle("is-walking", isWalk);
   if (emoteBar) emoteBar.hidden = !isWalk;
+  if (!isWalk && autoWalkOn) setAutoWalk(false);
   if (minimap) minimap.hidden = !isWalk;
   if (walkJoystick) {
     walkJoystick.hidden = !(isWalk && isMobileViewport());
@@ -126,17 +130,23 @@ function syncFloorUI(floorNum, spec) {
   });
 
   if (floorNum === 0 || !spec) {
-    if (floorReadoutEl) floorReadoutEl.textContent = "Нээлттэй 4 давхар · 1, 2, 13, 14";
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "👇 Давхраа сонгоод дотор нь алхаарай";
-    if (dockFloorDescEl) dockFloorDescEl.textContent = "1, 2, 13, 14-р давхарт зочлох боломжтой";
+    if (floorReadoutEl)
+      floorReadoutEl.textContent = "Нээлттэй 4 давхар · 1, 2, 13, 14";
+    if (dockFloorTitleEl)
+      dockFloorTitleEl.textContent = "Давхраа сонгоод дотор нь алхаарай";
+    if (dockFloorDescEl)
+      dockFloorDescEl.textContent = "1, 2, 13, 14-р давхарт зочлох боломжтой";
     if (visitFloorBtn) visitFloorBtn.hidden = true;
   } else {
-    if (floorReadoutEl) floorReadoutEl.textContent = `${spec.floor}-р давхар · ${spec.name}`;
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = `${spec.floor}-р давхар: ${spec.name}`;
+    if (floorReadoutEl)
+      floorReadoutEl.textContent = `${spec.floor}-р давхар · ${spec.name}`;
+    if (dockFloorTitleEl)
+      dockFloorTitleEl.textContent = `${spec.floor}-р давхар: ${spec.name}`;
     if (dockFloorDescEl) dockFloorDescEl.textContent = spec.tagline;
     if (visitFloorBtn) {
       visitFloorBtn.hidden = false;
-      visitFloorBtn.textContent = currentMode === "walk" ? "Гаднаас харах" : "Дотор нь алхах";
+      visitFloorBtn.textContent =
+        currentMode === "walk" ? "Гаднаас харах" : "Дотор нь алхах";
     }
   }
 }
@@ -150,7 +160,10 @@ const engine = createTowerWorldEngine(worldCanvas, {
   onModeChange(mode) {
     currentMode = mode;
     syncWalkUI();
-    syncFloorUI(activeFloor, activeFloor > 0 ? engine.getFloors()[activeFloor - 1] : null);
+    syncFloorUI(
+      activeFloor,
+      activeFloor > 0 ? engine.getFloors()[activeFloor - 1] : null,
+    );
   },
   onHoverFloor(spec, clientX, clientY) {
     if (!spec || currentMode === "walk") {
@@ -158,7 +171,9 @@ const engine = createTowerWorldEngine(worldCanvas, {
       return;
     }
     // Closed floors only have their English placeholder names, so they show the number alone
-    hoverName.textContent = spec.locked ? `${spec.floor}-р давхар` : `${spec.floor}-р давхар · ${spec.name}`;
+    hoverName.textContent = spec.locked
+      ? `${spec.floor}-р давхар`
+      : `${spec.floor}-р давхар · ${spec.name}`;
     hoverStatus.textContent = spec.tagline;
     hoverCard.style.left = `${clientX}px`;
     hoverCard.style.top = `${clientY}px`;
@@ -171,7 +186,8 @@ const engine = createTowerWorldEngine(worldCanvas, {
       return;
     }
     if (interactKeyEl) interactKeyEl.textContent = promptInfo.keyHint || "E";
-    if (interactLabelEl) interactLabelEl.textContent = promptInfo.label || "Үйлдэл";
+    if (interactLabelEl)
+      interactLabelEl.textContent = promptInfo.label || "Үйлдэл";
     interactPromptBtn.hidden = false;
   },
   onLightingChange(mood) {
@@ -188,9 +204,13 @@ const engine = createTowerWorldEngine(worldCanvas, {
     splitBtn?.setAttribute("aria-pressed", isSplit ? "true" : "false");
     if (splitLabels) splitLabels.hidden = !isSplit;
     if (!isSplit) return;
-    document.querySelectorAll(".floor-btn").forEach((btn) => btn.classList.remove("is-active"));
-    if (dockFloorTitleEl) dockFloorTitleEl.textContent = "4 давхрыг зэрэг харж байна";
-    if (dockFloorDescEl) dockFloorDescEl.textContent = "Аль нэг давхар дээр дарж нээнэ";
+    document
+      .querySelectorAll(".floor-btn")
+      .forEach((btn) => btn.classList.remove("is-active"));
+    if (dockFloorTitleEl)
+      dockFloorTitleEl.textContent = "4 давхрыг зэрэг харж байна";
+    if (dockFloorDescEl)
+      dockFloorDescEl.textContent = "Аль нэг давхар дээр дарж нээнэ";
   },
 });
 
@@ -220,10 +240,16 @@ if (floorButtonsList) {
     btn.addEventListener("click", () => {
       if (currentMode === "walk" && spec.floor !== activeFloor) {
         engine.setActiveFloor(spec.floor, { fromElevator: true });
-        showToast(`Лифтээр ${spec.floor}-р давхар руу явж байна · ${spec.name}`);
+        showToast(
+          `Лифтээр ${spec.floor}-р давхар руу явж байна · ${spec.name}`,
+        );
       } else {
         engine.setActiveFloor(spec.floor);
-        if (explodeSlider && Number(explodeSlider.value) > 0 && currentMode === "walk") {
+        if (
+          explodeSlider &&
+          Number(explodeSlider.value) > 0 &&
+          currentMode === "walk"
+        ) {
           explodeSlider.value = "0";
           engine.setExplodeAmount(0);
         }
@@ -277,8 +303,12 @@ moodButtons.forEach((btn) => {
 });
 
 // Walking is first-person, so the player can't see their own emote: a toast confirms it
-const EMOTE_TOASTS = { wave: "👋 Даллалаа", cheer: "🙌 Баярлалаа", jump: "⬆️ Үсэрлээ" };
-emoteBar?.querySelectorAll(".emote-btn").forEach((btn) => {
+const EMOTE_TOASTS = {
+  wave: "Даллалаа",
+  cheer: "Баярлалаа",
+  jump: "Үсэрлээ",
+};
+emoteBar?.querySelectorAll(".emote-btn[data-emote]").forEach((btn) => {
   btn.addEventListener("click", () => {
     const kind = btn.dataset.emote;
     if (mpClient?.sendEmote?.(kind)) showToast(EMOTE_TOASTS[kind] || "", 1200);
@@ -286,12 +316,44 @@ emoteBar?.querySelectorAll(".emote-btn").forEach((btn) => {
   });
 });
 
+// Auto mode: the character wanders the floor and greets people now and then, without controls
+const autoWalkBtn = document.getElementById("auto-walk-btn");
+const AUTO_EMOTES = ["wave", "cheer", "jump"];
+let autoEmoteTimer = null;
+
+function scheduleAutoEmote() {
+  autoEmoteTimer = window.setTimeout(() => {
+    const kind = AUTO_EMOTES[Math.floor(Math.random() * AUTO_EMOTES.length)];
+    mpClient?.sendEmote?.(kind);
+    scheduleAutoEmote();
+  }, 10000 + Math.random() * 8000);
+}
+
+function setAutoWalk(on) {
+  autoWalkOn = on;
+  engine.setAutoWalk(on);
+  autoWalkBtn?.classList.toggle("is-active", on);
+  autoWalkBtn?.setAttribute("aria-pressed", on ? "true" : "false");
+  window.clearTimeout(autoEmoteTimer);
+  autoEmoteTimer = null;
+  if (on) scheduleAutoEmote();
+}
+
+autoWalkBtn?.addEventListener("click", () => {
+  const on = !autoWalkOn;
+  setAutoWalk(on);
+  showToast(on ? "Авто горим асалаа" : "Авто горим унтарлаа", 1400);
+  autoWalkBtn.blur(); // Space/Enter must keep moving the player, not press the button again
+});
+
 function setDockExpanded(expanded) {
   dockExpanded = expanded;
   dockWrap?.classList.toggle("is-collapsed", !dockExpanded);
   dockToggleBtn?.setAttribute("aria-expanded", dockExpanded ? "true" : "false");
   if (dockToggleLabel) {
-    dockToggleLabel.textContent = dockExpanded ? "Давхруудыг нуух" : "Давхруудыг харуулах";
+    dockToggleLabel.textContent = dockExpanded
+      ? "Давхруудыг нуух"
+      : "Давхруудыг харуулах";
   }
 }
 
@@ -333,7 +395,11 @@ worldCanvas.addEventListener("pointerleave", () => {
 
 // Keyboard shortcut H to toggle bottom dock
 window.addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  )
+    return;
   if (e.key.toLowerCase() === "h") {
     dockToggleBtn?.click();
   }
@@ -454,37 +520,67 @@ function updateOnlinePill(count) {
     if (onlinePill) onlinePill.hidden = true;
     return;
   }
-  if (onlineCountEl) onlineCountEl.textContent = String(Math.max(1, Math.trunc(count)));
+  if (onlineCountEl)
+    onlineCountEl.textContent = String(Math.max(1, Math.trunc(count)));
   onlinePill.hidden = false;
 }
 
-mpClient = createMultiplayerClient({
-  multiplayerEnabled: true,
-  getLocalPose: () => engine.getLocalMultiplayerPose(),
-  getLocalProfile: () => engine.getLocalAppearance(),
-  onWelcome(msg) {
-    engine.syncMultiplayerWelcome(msg?.players || []);
-    if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
-  },
-  onPeerJoin(player, msg) {
-    engine.upsertRemotePlayer(player);
-    if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
-  },
-  onPeerPose(poseMsg) {
-    engine.updateRemotePlayerPose(poseMsg);
-  },
-  onPeerProfile(profileMsg) {
-    engine.updateRemotePlayerProfile(profileMsg);
-  },
-  onPeerEmote(emoteMsg) {
-    engine.triggerRemotePlayerEmote(emoteMsg);
-  },
-  onPeerLeave(id, msg) {
-    engine.removeRemotePlayer(id);
-    if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
-  },
-  onOnlineCountChange: updateOnlinePill,
+function startMultiplayer() {
+  mpClient = createMultiplayerClient({
+    multiplayerEnabled: true,
+    getLocalPose: () => engine.getLocalMultiplayerPose(),
+    getLocalProfile: () => engine.getLocalAppearance(),
+    onWelcome(msg) {
+      engine.syncMultiplayerWelcome(msg?.players || []);
+      if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
+    },
+    onPeerJoin(player, msg) {
+      engine.upsertRemotePlayer(player);
+      if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
+    },
+    onPeerPose(poseMsg) {
+      engine.updateRemotePlayerPose(poseMsg);
+    },
+    onPeerProfile(profileMsg) {
+      engine.updateRemotePlayerProfile(profileMsg);
+    },
+    onPeerEmote(emoteMsg) {
+      engine.triggerRemotePlayerEmote(emoteMsg);
+    },
+    onPeerLeave(id, msg) {
+      engine.removeRemotePlayer(id);
+      if (typeof msg?.onlineCount === "number") updateOnlinePill(msg.onlineCount);
+    },
+    onOnlineCountChange: updateOnlinePill,
+  });
+}
+
+// One player per browser: the newest tab takes over, older tabs drop their connection so the
+// same person is not shown twice. The older tab can take it back with the dialog's button.
+const tabTakenDialog = document.getElementById("tab-taken-dialog");
+const officeTabs =
+  typeof BroadcastChannel === "function" ? new BroadcastChannel("virtual-office-tabs") : null;
+
+function claimThisTab() {
+  if (!mpClient) startMultiplayer();
+  officeTabs?.postMessage("takeover");
+}
+
+officeTabs?.addEventListener("message", (event) => {
+  if (event.data !== "takeover" || !mpClient) return;
+  mpClient.dispose();
+  mpClient = null;
+  engine.syncMultiplayerWelcome([]);
+  updateOnlinePill(0);
+  tabTakenDialog?.showModal?.();
 });
+
+document.getElementById("tab-taken-continue")?.addEventListener("click", () => {
+  tabTakenDialog?.close();
+  claimThisTab();
+});
+
+claimThisTab();
 
 syncWalkUI();
 syncFloorUI(0, null);

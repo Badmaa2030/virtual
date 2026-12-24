@@ -13,8 +13,8 @@ export const TOWER_LOGOS = [
   { floor: 14, url: "/assets/logos/tower/powerintel.svg", size: [28, 18] },
   { floor: 13, url: "/assets/logos/tower/em.svg", size: [28, 16] },
 ];
-/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого далавчны 4.6 м өргөнд ~3.8 м болно */
-const LOGO_TEXEL = 0.076;
+/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого далавчны 4.6 м өргөнийг бараг дүүргэнэ (~4.5 м) */
+const LOGO_TEXEL = 0.09;
 const LOGO_RES = 20;
 
 // ── 3x5 пиксел фонт (LED дэлгэц) ──

@@ -1589,6 +1589,17 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   // Split view (desktop): the four open floors cut away side by side, in reading order 2×2
   const SPLIT_FLOORS = [13, 14, 1, 2];
+  // Exploded view separates only the four visitable floors; the floors between them move as solid blocks
+  const EXPLODE_GAP = 12;
+  const EXPLODE_BOUNDARIES = new Set(
+    SPLIT_FLOORS.flatMap((f) => [f - 1, f]).filter((b) => b >= 1 && b < FLOOR_COUNT),
+  );
+  /** How many explode gaps lie below floor `f` */
+  function explodeSteps(f) {
+    let steps = 0;
+    for (const boundary of EXPLODE_BOUNDARIES) if (boundary < f) steps++;
+    return steps;
+  }
   const ORBIT_NAME_HEIGHT_PX = 28; // names stay readable although the floor is seen from far away
   const splitSize = new THREE.Vector2();
   let splitView = false;
@@ -1641,8 +1652,17 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     joyRight: 0,
     joyFwd: 0,
     bobPhase: 0,
+    moving: false,
     activePrompt: null,
   };
+  // Auto mode: the player wanders the floor by themselves; any manual input takes over while held
+  const autoWalk = {
+    on: false,
+    targetYaw: 0,
+    turnInSec: 0, // when to pick a new heading
+    pauseSec: 0, // standing still (looking around) before walking on
+  };
+  const AUTO_WALK_FWD = 0.55;
   const keys = new Set();
 
   // Pointer drag state
@@ -1700,9 +1720,9 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     if (camMode === "walk") return;
     if (activeFloor === 0) {
       orbit.targetTx = 0;
-      orbit.targetTy = 34 + explodeAmount * 44;
+      orbit.targetTy = 34 + explodeAmount * 30; // half of the total explode lift (5 gaps)
       orbit.targetTz = 0;
-      orbit.targetDist = explodeAmount > 0.1 ? 132 + explodeAmount * 56 : 112;
+      orbit.targetDist = explodeAmount > 0.1 ? 132 + explodeAmount * 40 : 112;
       orbit.targetPolar = explodeAmount > 0.1 ? 1.18 : 1.16;
     } else {
       const framing = floorOrbitFraming(activeFloor);
@@ -1719,7 +1739,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     const spec = getFloorSpec(f);
     const flObj = floors[f - 1];
     return {
-      ty: getFloorElevation(f) + explodeAmount * (f - 1) * 5.2 + 1.4,
+      ty: getFloorElevation(f) + explodeAmount * explodeSteps(f) * EXPLODE_GAP + 1.4,
       dist: flObj?.isCustom ? 40 : spec.isOutdoor ? 32 : 34,
       polar: flObj?.isCustom ? 0.94 : spec.isOutdoor ? 0.96 : 1.02,
     };
@@ -2373,6 +2393,77 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     frameId = window.setTimeout(poll, 5);
   }
 
+  // Auto mode keeps this far from walls, windows and furniture, so it never rubs along the glass
+  const AUTO_WALL_MARGIN = 1.1;
+  const AUTO_FURNITURE_MARGIN = 0.6;
+  const AUTO_LOOK_AHEAD = [1.2, 2.4];
+
+  /** Is (x, z) on the current floor with room to spare around it? */
+  function isAutoWalkClear(x, z) {
+    const fl = floors[walk.floor - 1];
+    if (fl?.isCustom && fl.footprintPoly) {
+      const m = AUTO_WALL_MARGIN;
+      const probes = [[x, z], [x + m, z], [x - m, z], [x, z + m], [x, z - m]];
+      if (!probes.every(([px, pz]) => pointInPolyXZ(fl.footprintPoly, px, pz))) return false;
+    } else {
+      const fp = getFloorFootprint(walk.floor);
+      if (Math.abs(x) > fp.w * 0.5 - 0.85 - AUTO_WALL_MARGIN) return false;
+      if (Math.abs(z) > fp.d * 0.5 - 0.85 - AUTO_WALL_MARGIN) return false;
+    }
+    for (const box of fl?.colliders ?? []) {
+      const nearX = Math.abs(x - box.x) < box.hw + AUTO_FURNITURE_MARGIN;
+      const nearZ = Math.abs(z - box.z) < box.hd + AUTO_FURNITURE_MARGIN;
+      if (nearX && nearZ) return false;
+    }
+    return true;
+  }
+
+  /** Is the path ahead along `yaw` free for the next couple of metres? */
+  function isAutoHeadingClear(yaw) {
+    return AUTO_LOOK_AHEAD.every((dist) =>
+      isAutoWalkClear(walk.x - Math.sin(yaw) * dist, walk.z - Math.cos(yaw) * dist),
+    );
+  }
+
+  /** A random free heading; if every direction is blocked, head back toward the floor's spawn point */
+  function pickAutoHeading() {
+    const clearYaws = [];
+    for (let i = 0; i < 16; i++) {
+      const yaw = walk.yaw + (i / 16) * Math.PI * 2;
+      if (isAutoHeadingClear(yaw)) clearYaws.push(yaw);
+    }
+    if (clearYaws.length) return clearYaws[Math.floor(Math.random() * clearYaws.length)];
+    const spawn = floors[walk.floor - 1]?.customSpawn || getFloorSpec(walk.floor).spawn;
+    return Math.atan2(-(spawn.x - walk.x), -(spawn.z - walk.z));
+  }
+
+  /** One auto-mode step: turns toward a free heading and returns the forward input (0 while turning or paused) */
+  function stepAutoWalk(dt) {
+    walk.pitch = THREE.MathUtils.damp(walk.pitch, 0.02, 2, dt);
+    if (autoWalk.pauseSec > 0) {
+      autoWalk.pauseSec -= dt;
+      walk.yaw += Math.sin(performance.now() * 0.0012) * 0.4 * dt; // glance around
+      return 0;
+    }
+    autoWalk.turnInSec -= dt;
+    if (autoWalk.turnInSec <= 0) {
+      autoWalk.targetYaw = pickAutoHeading();
+      autoWalk.turnInSec = 3 + Math.random() * 4;
+      if (Math.random() < 0.35) autoWalk.pauseSec = 1.5 + Math.random() * 2;
+    }
+    // Shortest signed angle to the target heading, eased so the view turns smoothly
+    const diff = Math.atan2(Math.sin(autoWalk.targetYaw - walk.yaw), Math.cos(autoWalk.targetYaw - walk.yaw));
+    walk.yaw += diff * Math.min(1, dt * 2.6);
+    // Turn on the spot first; only walk once facing the new way
+    if (Math.abs(diff) > 0.3) return 0;
+    if (!isAutoHeadingClear(walk.yaw)) {
+      autoWalk.targetYaw = pickAutoHeading();
+      autoWalk.turnInSec = 3 + Math.random() * 4;
+      return 0;
+    }
+    return AUTO_WALK_FWD;
+  }
+
   function tick() {
     if (disposed) return;
     const nowMs = performance.now();
@@ -2385,7 +2476,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     explodeCurr = THREE.MathUtils.damp(explodeCurr, explodeAmount, 5.2, dt);
     for (const fl of floors) {
       const f = fl.floor;
-      const targetY = fl.baseY + explodeCurr * (f - 1) * 5.2;
+      const targetY = fl.baseY + explodeCurr * explodeSteps(f) * EXPLODE_GAP;
       fl.currentY = THREE.MathUtils.damp(fl.currentY, targetY, 6.5, dt);
       fl.root.position.y = fl.currentY;
 
@@ -2425,7 +2516,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         syncFloorVisibility();
       }
     } else {
-      const floorElev = getFloorElevation(activeFloor) + explodeCurr * (activeFloor - 1) * 5.2;
+      const floorElev = getFloorElevation(activeFloor) + explodeCurr * explodeSteps(activeFloor) * EXPLODE_GAP;
       elevTargetY = floorElev;
       elevCurrY = THREE.MathUtils.damp(elevCurrY, elevTargetY, 4.2, dt);
     }
@@ -2479,8 +2570,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         if (keys.has("d") || keys.has("arrowright")) right += 1;
         if (keys.has("a") || keys.has("arrowleft")) right -= 1;
 
+        const manual = Math.hypot(fwd, right) > 0.01;
+        if (autoWalk.on && !manual) fwd = stepAutoWalk(dt);
+
         const len = Math.hypot(fwd, right);
-        if (len > 0.01) {
+        walk.moving = len > 0.01;
+        if (walk.moving) {
           fwd /= Math.max(1, len);
           right /= Math.max(1, len);
           const speed = keys.has("shift") ? 7.6 : 5.1;
@@ -2493,6 +2588,8 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
           walk.z = rz;
           walk.bobPhase += dt * (keys.has("shift") ? 11.5 : 8.2);
         }
+      } else {
+        walk.moving = false;
       }
 
       const fov = walkFov(camera.aspect);
@@ -2512,7 +2609,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         t,
         yaw: walk.yaw,
         pitch: walk.pitch,
-        speed: ridingElevator ? 0 : (Math.hypot(walk.joyFwd, walk.joyRight) > 0.1 || keys.has("w") || keys.has("s") || keys.has("a") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") ? (keys.has("shift") ? 7.6 : 5.1) : 0),
+        speed: walk.moving ? (keys.has("shift") ? 7.6 : 5.1) : 0,
         isFirstPerson: true,
       });
 
@@ -2589,6 +2686,12 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     getLightingMood: () => currentMood,
     resetCamera,
     triggerActiveInteraction,
+    setAutoWalk(on) {
+      autoWalk.on = Boolean(on);
+      autoWalk.targetYaw = walk.yaw;
+      autoWalk.turnInSec = 0;
+      autoWalk.pauseSec = 0;
+    },
     setJoystickInput(r, f) {
       walk.joyRight = Number(r) || 0;
       walk.joyFwd = Number(f) || 0;
