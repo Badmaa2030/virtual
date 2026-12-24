@@ -701,6 +701,27 @@ body[data-mood="virtual"] .visit-floor-btn {
   stroke-opacity: 0.92;
 }
 
+/* ---------------- Another tab took over this player ---------------- */
+.tab-taken-dialog {
+  max-width: min(90vw, 360px);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  text-align: center;
+}
+
+.tab-taken-dialog p {
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+
+.tab-taken-dialog::backdrop {
+  background: rgba(14, 22, 16, 0.42);
+}
+
 /* ---------------- Character Customizer Modal (preserved) ---------------- */
 .avatar-dialog {
   padding: 0;
@@ -970,6 +991,12 @@ body[data-mood="virtual"] .visit-floor-btn {
 
 .emote-btn:active {
   transform: scale(0.94);
+}
+
+.emote-btn.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--white);
 }
 
 .split-labels {
