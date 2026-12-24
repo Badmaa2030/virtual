@@ -1,8 +1,12 @@
 node_modules
 dist
 data
+.aistudio
+.aistudio-preflight-*
 .env
 .env.*
+.dev.vars
 .git
 *.zip
+*.log
 .DS_Store
