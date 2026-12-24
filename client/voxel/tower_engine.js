@@ -876,25 +876,12 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   slabEdge.position.set(0, -0.14, 0);
   root.add(slabEdge);
 
-  // ── Signature Full-Height Rear-East White-Silver ACP Core Wing Wall (aligned flush with NE Staircase at x = +13.55) ──
-  const wingW = 0.95;
-  const wingD = 4.6;
-  const wingX = A.neX - wingW * 0.5 + 0.12;
-  const wingZ = A.zN - wingD * 0.5 + 0.08;
-  const wingBlock = new THREE.Mesh(
-    new THREE.BoxGeometry(wingW, FLOOR_HEIGHT + 0.02, wingD),
-    cpMats.acpWingMat,
-  );
-  wingBlock.position.set(wingX, FLOOR_HEIGHT * 0.5 - SLAB_THICKNESS, wingZ);
-  wingBlock.castShadow = true;
-  wingBlock.receiveShadow = true;
-  shellSideGroup.add(wingBlock);
-
-  // Компанийн лого: 17–13 давхарт тус бүр нэг (new-year-user хотын tower-ийн +x нуруу шиг)
+  // Компанийн лого: 17–13 давхарт тус бүр нэг — NE шатны цагаан ACP хана (x = +13.55) дээр төвлөрүүлсэн
   const towerLogo = cpMats.towerLogos.forFloor(floorNum);
   if (towerLogo) {
     const logoMesh = new THREE.Mesh(new THREE.PlaneGeometry(towerLogo.width, towerLogo.height), towerLogo.material);
-    logoMesh.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.5, wingZ);
+    // Давхар бүрийн доод хэсэгт: дээврээс илүү зайтай (утгыг багасгавал доошилно)
+    logoMesh.position.set(A.neX + 0.13, wallH * 0.2 - 0.9, neStairMidZ);
     logoMesh.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(logoMesh);
   }
@@ -1292,15 +1279,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     const mechTrim = new THREE.Mesh(new THREE.BoxGeometry(11.9, 0.22, 8.5), cpMats.darkMetalMat);
     mechTrim.position.set(1.2, wallH + 2.55, -6.4);
     roofCapGroup.add(mechTrim);
-
-    // Raise rear-east ACP core wing +2.2m above the glass tower crown
-    const wingCap = new THREE.Mesh(new THREE.BoxGeometry(wingW, 2.35, wingD), cpMats.acpWingMat);
-    wingCap.position.set(wingX, wallH + 1.05, wingZ);
-    wingCap.castShadow = true;
-    roofCapGroup.add(wingCap);
-    const wingLip = new THREE.Mesh(new THREE.BoxGeometry(wingW + 0.16, 0.18, wingD + 0.16), cpMats.darkMetalMat);
-    wingLip.position.set(wingX, wallH + 2.28, wingZ);
-    roofCapGroup.add(wingLip);
   } else if (floorNum === 1 || floorNum === 2 || floorNum === 13 || floorNum === 14) {
     // Clean exact 8-vertex ceiling cap strictly on open custom floors
     const ceil = new THREE.Mesh(makeAngledPrismGeo(0.05, -0.15), mats.whitePlaster);

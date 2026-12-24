@@ -5,7 +5,7 @@ import * as THREE from "three";
 // Шоу эхлэх мөч = шинэ оны үдэшлэг (new-year-user/src/components/portal/Countdown.tsx)
 const SHOW_START_MS = Date.parse("2026-12-24T18:00:00+08:00");
 
-/** Дээрээс доош: давхар бүрийн арын зүүн (+x) ACP далавч дээр нэг лого */
+/** Дээрээс доош: давхар бүрийн NE шатны цагаан ACP хана (+x) дээр нэг лого */
 export const TOWER_LOGOS = [
   { floor: 17, url: "/assets/logos/tower/mcs.png", size: [48, 20] },
   { floor: 16, url: "/assets/logos/tower/techpack.png", size: [48, 13], techpack: true },
@@ -13,9 +13,9 @@ export const TOWER_LOGOS = [
   { floor: 14, url: "/assets/logos/tower/powerintel.svg", size: [28, 18] },
   { floor: 13, url: "/assets/logos/tower/em.svg", size: [28, 16] },
 ];
-/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого далавчны 4.6 м өргөнд ~3.8 м болно */
-const LOGO_TEXEL = 0.076;
-const LOGO_RES = 20;
+/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого шатны 8.8 м ханан дээр ~5.5 м өргөн болно */
+const LOGO_TEXEL = 0.11;
+const LOGO_RES = 32;
 
 // ── 3x5 пиксел фонт (LED дэлгэц) ──
 const GLYPHS = {
@@ -189,14 +189,23 @@ export function createTowerLogoMats(maxAniso) {
     img.onload = () => {
       const techpack = Boolean(logo.techpack);
       const led = ledLogo(img, w * LOGO_RES, h * LOGO_RES, techpack);
+      const at = pad * LOGO_RES;
       ctx.save();
-      // new-year-user-тэй ижил гэрэлтэлт: TechPack дулаан туяатай, бусад нь бараан хүрээтэй
-      ctx.shadowColor = techpack ? "rgba(255, 236, 196, 0.55)" : "rgba(9, 15, 42, 0.95)";
-      ctx.shadowBlur = LOGO_RES * (techpack ? 1.1 : 0.38);
-      ctx.drawImage(led, pad * LOGO_RES, pad * LOGO_RES);
-      ctx.shadowBlur = techpack ? LOGO_RES * 0.3 : 0;
-      if (!techpack) ctx.shadowColor = "transparent";
-      ctx.drawImage(led, pad * LOGO_RES, pad * LOGO_RES);
+      // Цагаан ханан дээр тод харагдуулах бараан хүрээ (2 давхар зурж хүрээг өтгөрүүлнэ)
+      ctx.shadowColor = "rgba(9, 15, 42, 0.95)";
+      ctx.shadowBlur = LOGO_RES * 0.45;
+      ctx.drawImage(led, at, at);
+      ctx.drawImage(led, at, at);
+      // TechPack: new-year-user-тэй ижил дулаан туяа
+      if (techpack) {
+        ctx.shadowColor = "rgba(255, 236, 196, 0.6)";
+        ctx.shadowBlur = LOGO_RES * 0.5;
+        ctx.drawImage(led, at, at);
+      }
+      // Эцэст нь хурц, сүүдэргүй лого
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+      ctx.drawImage(led, at, at);
       ctx.restore();
       tex.needsUpdate = true;
     };
