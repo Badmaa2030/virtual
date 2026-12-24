@@ -30,6 +30,7 @@ import {
   isVisitableFloor,
 } from "./tower_floors.js";
 import { buildCustomFloor, isCustomFloor } from "./custom_four_floors.js";
+import { createLedScreen, createTowerLogoMats } from "./tower_signage.js";
 
 const ELEVATOR_X = -3.4;
 const ELEVATOR_Z = -6.0;
@@ -683,172 +684,14 @@ function createCentralParkExteriorMats(maxAniso) {
   });
   disposables.push(darkMetalMat, silverTrimMat, segafredoRedMat, badgeRedMat, ribbonWinMat);
 
-  // 5. South Floors 3–5 Right-Side Vertical Blue & White Banner ("faro / 7 ДАВХАР / 70007222")
-  const sbCanvas = document.createElement("canvas");
-  sbCanvas.width = 512;
-  sbCanvas.height = 768;
-  const sbg = sbCanvas.getContext("2d");
-  sbg.fillStyle = "#f4f8fc";
-  sbg.fillRect(0, 0, 512, 768);
-  // Crisp thin blue-grey border
-  sbg.strokeStyle = "#8aa5bc";
-  sbg.lineWidth = 6;
-  sbg.strokeRect(3, 3, 506, 762);
-  // Top left curved sky-blue badge
-  sbg.fillStyle = "#199ad6";
-  sbg.beginPath();
-  sbg.moveTo(22, 30);
-  sbg.lineTo(255, 30);
-  sbg.quadraticCurveTo(280, 145, 190, 215);
-  sbg.lineTo(130, 245);
-  sbg.quadraticCurveTo(45, 225, 22, 115);
-  sbg.closePath();
-  sbg.fill();
-  sbg.fillStyle = "#ffffff";
-  sbg.font = "bold 24px sans-serif";
-  sbg.fillText("ТАНЫ ЭРҮҮЛ", 46, 98);
-  sbg.fillText("МЭНДЭД", 66, 130);
-  sbg.font = "18px sans-serif";
-  sbg.fillStyle = "rgba(255,255,255,0.88)";
-  sbg.fillText("ОЛОН УЛСЫН", 52, 166);
-  // Soft silhouette figure at top right
-  sbg.fillStyle = "#b8d6e8";
-  sbg.beginPath();
-  sbg.arc(365, 108, 42, 0, Math.PI * 2);
-  sbg.fill();
-  sbg.beginPath();
-  sbg.ellipse(365, 232, 92, 82, 0, Math.PI, Math.PI * 2);
-  sbg.fill();
-  // Clean body section
-  sbg.fillStyle = "#177db5";
-  sbg.font = "bold 46px sans-serif";
-  sbg.fillText("faro", 36, 308);
-  sbg.fillStyle = "#4c7291";
-  sbg.font = "bold 22px sans-serif";
-  sbg.fillText("НЭГДСЭН КЛИНИК", 172, 302);
-  sbg.fillStyle = "#5a7185";
-  sbg.font = "18px sans-serif";
-  for (let i = 0; i < 4; i++) {
-    sbg.fillStyle = i % 2 === 0 ? "#8ea8bd" : "#b4c6d5";
-    sbg.fillRect(42, 344 + i * 26, 260 - (i % 2) * 42, 10);
-  }
-  // Vibrant blue pill bar ("7 ДАВХАРТ БАЙРЛАХ faro-Р ЗОЧЛООРОЙ")
-  sbg.fillStyle = "#1b91d4";
-  sbg.beginPath();
-  sbg.roundRect(26, 476, 460, 92, 22);
-  sbg.fill();
-  sbg.fillStyle = "#ffffff";
-  sbg.font = "bold 26px sans-serif";
-  sbg.textAlign = "center";
-  sbg.fillText("7 ДАВХАРТ БАЙРЛАХ", 256, 514);
-  sbg.font = "bold 28px sans-serif";
-  sbg.fillText("faro-Р ЗОЧЛООРОЙ", 256, 550);
-  sbg.textAlign = "left";
-  // Phone number row
-  sbg.fillStyle = "#124268";
-  sbg.font = "bold 36px sans-serif";
-  sbg.fillText("70007222", 62, 650);
-  sbg.fillStyle = "#6c879d";
-  sbg.font = "18px sans-serif";
-  sbg.fillText("faro.mn · Central Park", 62, 686);
-  // Curved mountain wave bottom right
-  const wGrad = sbg.createLinearGradient(250, 590, 512, 768);
-  wGrad.addColorStop(0, "#7ab4dc");
-  wGrad.addColorStop(1, "#1e6fa5");
-  sbg.fillStyle = wGrad;
-  sbg.beginPath();
-  sbg.moveTo(220, 768);
-  sbg.quadraticCurveTo(310, 650, 395, 622);
-  sbg.quadraticCurveTo(455, 600, 512, 650);
-  sbg.lineTo(512, 768);
-  sbg.closePath();
-  sbg.fill();
-  const southBannerTex = trackTex(sbCanvas);
-  const southBannerMat = new THREE.MeshStandardMaterial({
-    map: southBannerTex,
-    roughness: 0.56,
-    metalness: 0.04,
-  });
-  disposables.push(southBannerMat);
+  // 6. East Floors 3–5 LED billboard: new-year-user хотын tower-ийн дэлгэцтэй ижил контент
+  const ledScreen = createLedScreen();
+  disposables.push(ledScreen);
+  const eastBillboardMat = ledScreen.material;
 
-  // 6. East Floors 3–5 Glowing Landscape LED Digital Billboard (matching aerial photo)
-  const bbCanvas = document.createElement("canvas");
-  bbCanvas.width = 1024;
-  bbCanvas.height = 512;
-  const bg = bbCanvas.getContext("2d");
-  // Crisp bright sky-blue & cyan water promo palette with golden-yellow top corner accent
-  const bbGrad = bg.createLinearGradient(0, 0, 1024, 512);
-  bbGrad.addColorStop(0.0, "#1da1f2");
-  bbGrad.addColorStop(0.52, "#38c6ff");
-  bbGrad.addColorStop(1.0, "#0b66c3");
-  bg.fillStyle = bbGrad;
-  bg.fillRect(0, 0, 1024, 512);
-  // Warm golden-yellow corner banner accent at upper left
-  bg.fillStyle = "#ffd644";
-  bg.beginPath();
-  bg.moveTo(0, 0);
-  bg.lineTo(390, 0);
-  bg.lineTo(240, 210);
-  bg.lineTo(0, 180);
-  bg.closePath();
-  bg.fill();
-  // Diagonal sleek white/cyan architectural pool stripes
-  bg.fillStyle = "rgba(255,255,255,0.28)";
-  bg.beginPath();
-  bg.moveTo(310, 512);
-  bg.lineTo(680, 120);
-  bg.lineTo(840, 120);
-  bg.lineTo(470, 512);
-  bg.closePath();
-  bg.fill();
-  bg.fillStyle = "#e8f8ff";
-  bg.beginPath();
-  bg.moveTo(520, 512);
-  bg.lineTo(960, 260);
-  bg.lineTo(1024, 290);
-  bg.lineTo(1024, 512);
-  bg.closePath();
-  bg.fill();
-  // Glowing aqua pool wave rectangle center
-  bg.fillStyle = "#00b4e6";
-  bg.beginPath();
-  bg.roundRect(350, 175, 420, 210, 14);
-  bg.fill();
-  bg.strokeStyle = "rgba(255,255,255,0.85)";
-  bg.lineWidth = 8;
-  bg.stroke();
-  bg.fillStyle = "#ffffff";
-  bg.fillRect(390, 232, 340, 12);
-  bg.fillRect(390, 286, 340, 12);
-  bg.fillRect(390, 340, 340, 12);
-  // Crisp bottom-left promo caption matching photo
-  bg.fillStyle = "#0b3d7a";
-  bg.beginPath();
-  bg.roundRect(38, 312, 270, 152, 16);
-  bg.fill();
-  bg.fillStyle = "#ffe66d";
-  bg.font = "bold 46px sans-serif";
-  bg.fillText("САЙН", 66, 376);
-  bg.fillStyle = "#ffffff";
-  bg.font = "bold 38px sans-serif";
-  bg.fillText("БАССЕЙН", 66, 430);
-  // Crisp white accent tag top-right
-  bg.fillStyle = "#ffffff";
-  bg.font = "bold 44px sans-serif";
-  bg.fillText("CENTRAL", 560, 92);
-  bg.fillStyle = "#dff6ff";
-  bg.font = "bold 30px sans-serif";
-  bg.fillText("PARK · 17F", 566, 134);
-  const eastBillboardTex = trackTex(bbCanvas);
-  const eastBillboardMat = new THREE.MeshStandardMaterial({
-    map: eastBillboardTex,
-    emissive: "#ffffff",
-    emissiveMap: eastBillboardTex,
-    emissiveIntensity: 0.65,
-    roughness: 0.18,
-    metalness: 0.08,
-  });
-  disposables.push(eastBillboardMat);
+  // Арын зүүн далавч дээрх компаниудын лого (new-year-user хотын tower-ийн логонууд)
+  const towerLogos = createTowerLogoMats(maxAniso);
+  disposables.push(towerLogos);
 
   // 7. Crown Backlit White "CENTRAL PARK" Signage (Floor 17 South & East — razor-sharp condensed white)
   const crCanvas = document.createElement("canvas");
@@ -881,113 +724,6 @@ function createCentralParkExteriorMats(maxAniso) {
   });
   disposables.push(crownSignMat);
 
-  // 8. Rear-East Wing Crisp "CEO" Architectural Signage + Subtitle
-  const ceoCanvas = document.createElement("canvas");
-  ceoCanvas.width = 320;
-  ceoCanvas.height = 256;
-  const og = ceoCanvas.getContext("2d");
-  og.clearRect(0, 0, 320, 256);
-  og.textAlign = "center";
-  og.textBaseline = "middle";
-  og.fillStyle = "#4d5966";
-  og.font = "600 94px Georgia, serif";
-  og.fillText("CEO", 160, 114);
-  og.fillStyle = "#6e7b88";
-  og.font = "600 22px sans-serif";
-  og.fillText("OFFICE CENTER", 160, 178);
-  og.fillStyle = "#5b6773";
-  og.fillRect(58, 152, 204, 3);
-  const ceoSignTex = trackTex(ceoCanvas);
-  const ceoSignMat = new THREE.MeshStandardMaterial({
-    map: ceoSignTex,
-    transparent: true,
-    alphaTest: 0.1,
-    roughness: 0.42,
-    metalness: 0.18,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(ceoSignMat);
-
-  // 8b. East Floor 2 White Podium "SMART [S] CENTER" Logo directly beneath the LED billboard
-  const scCanvas = document.createElement("canvas");
-  scCanvas.width = 1024;
-  scCanvas.height = 220;
-  const scg = scCanvas.getContext("2d");
-  scg.clearRect(0, 0, 1024, 220);
-  scg.textBaseline = "middle";
-  scg.fillStyle = "#1f2730";
-  scg.font = "700 62px sans-serif";
-  scg.textAlign = "right";
-  scg.fillText("SMART", 420, 112);
-  scg.textAlign = "left";
-  scg.fillText("CENTER", 604, 112);
-  // Crisp outlined circular [S] monogram emblem
-  scg.strokeStyle = "#1c232b";
-  scg.lineWidth = 10;
-  scg.beginPath();
-  scg.arc(512, 112, 62, 0, Math.PI * 2);
-  scg.stroke();
-  scg.textAlign = "center";
-  scg.font = "bold 74px Georgia, serif";
-  scg.fillStyle = "#1c232b";
-  scg.fillText("S", 512, 115);
-  const smartCenterTex = trackTex(scCanvas);
-  const smartCenterMat = new THREE.MeshStandardMaterial({
-    map: smartCenterTex,
-    transparent: true,
-    alphaTest: 0.12,
-    roughness: 0.38,
-    metalness: 0.25,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(smartCenterMat);
-
-  // 8c. Rear-East Wing Red 8-Petal Lotus / Flower Corporate Emblem (Floor 6)
-  const weCanvas = document.createElement("canvas");
-  weCanvas.width = 256;
-  weCanvas.height = 256;
-  const wg = weCanvas.getContext("2d");
-  wg.clearRect(0, 0, 256, 256);
-  wg.save();
-  wg.translate(128, 98);
-  for (let p = 0; p < 8; p++) {
-    wg.save();
-    wg.rotate((p * Math.PI) / 4);
-    wg.fillStyle = p % 2 === 0 ? "#c82d26" : "#de4a42";
-    wg.beginPath();
-    wg.ellipse(0, -34, 13, 28, 0, 0, Math.PI * 2);
-    wg.fill();
-    wg.restore();
-  }
-  wg.fillStyle = "#ffffff";
-  wg.beginPath();
-  wg.arc(0, 0, 14, 0, Math.PI * 2);
-  wg.fill();
-  wg.restore();
-  wg.fillStyle = "#b82c26";
-  wg.font = "bold 28px sans-serif";
-  wg.textAlign = "center";
-  wg.fillText("MON-URG", 128, 198);
-  wg.fillStyle = "#4d5966";
-  wg.font = "600 18px sans-serif";
-  wg.fillText("GROUP", 128, 226);
-  const wingEmblemTex = trackTex(weCanvas);
-  const wingEmblemMat = new THREE.MeshStandardMaterial({
-    map: wingEmblemTex,
-    transparent: true,
-    alphaTest: 0.12,
-    roughness: 0.4,
-    metalness: 0.12,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(wingEmblemMat);
-
   // 9. Segafredo Black & Gold Fascia Sign Band (Floor 1 South-Left)
   const sfCanvas = document.createElement("canvas");
   sfCanvas.width = 1024;
@@ -1016,41 +752,6 @@ function createCentralParkExteriorMats(maxAniso) {
     metalness: 0.35,
   });
   disposables.push(segafredoFasciaMat);
-
-  // 10. Oval Silver / Red "Segafredo" Medallion Sign
-  const ovCanvas = document.createElement("canvas");
-  ovCanvas.width = 256;
-  ovCanvas.height = 160;
-  const vg = ovCanvas.getContext("2d");
-  vg.clearRect(0, 0, 256, 160);
-  vg.fillStyle = "#d9dfe5";
-  vg.strokeStyle = "#48525c";
-  vg.lineWidth = 6;
-  vg.beginPath();
-  vg.ellipse(128, 66, 110, 52, 0, 0, Math.PI * 2);
-  vg.fill();
-  vg.stroke();
-  vg.fillStyle = "#c92a23";
-  vg.font = "italic bold 42px Georgia, serif";
-  vg.textAlign = "center";
-  vg.textBaseline = "middle";
-  vg.fillText("Segafredo", 128, 68);
-  vg.fillStyle = "#e6eaee";
-  vg.beginPath();
-  vg.roundRect(40, 114, 176, 36, 8);
-  vg.fill();
-  vg.fillStyle = "#222930";
-  vg.font = "bold 22px sans-serif";
-  vg.fillText("ESPRESSO", 128, 132);
-  const segafredoOvalTex = trackTex(ovCanvas);
-  const segafredoOvalMat = new THREE.MeshStandardMaterial({
-    map: segafredoOvalTex,
-    transparent: true,
-    alphaTest: 0.1,
-    roughness: 0.28,
-    metalness: 0.45,
-  });
-  disposables.push(segafredoOvalMat);
 
   // 11. Crimson Cafe Menu Totem Boards
   const mnCanvas = document.createElement("canvas");
@@ -1083,57 +784,6 @@ function createCentralParkExteriorMats(maxAniso) {
   });
   disposables.push(segafredoMenuMat);
 
-  // 12. Ground-Floor "smart" cyan window logo decal
-  const smCanvas = document.createElement("canvas");
-  smCanvas.width = 512;
-  smCanvas.height = 160;
-  const smg = smCanvas.getContext("2d");
-  smg.clearRect(0, 0, 512, 160);
-  smg.fillStyle = "#2cd6f0";
-  smg.font = "700 112px sans-serif";
-  smg.textAlign = "center";
-  smg.textBaseline = "middle";
-  smg.fillText("smart", 256, 82);
-  const smartDecalTex = trackTex(smCanvas);
-  const smartDecalMat = new THREE.MeshStandardMaterial({
-    map: smartDecalTex,
-    emissive: "#2cd6f0",
-    emissiveMap: smartDecalTex,
-    emissiveIntensity: 0.25,
-    transparent: true,
-    alphaTest: 0.08,
-    roughness: 0.2,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(smartDecalMat);
-
-  // 13. Ground-Floor "JAPAN COSMETICS" window decal
-  const jcCanvas = document.createElement("canvas");
-  jcCanvas.width = 512;
-  jcCanvas.height = 160;
-  const jcg = jcCanvas.getContext("2d");
-  jcg.clearRect(0, 0, 512, 160);
-  jcg.fillStyle = "#86eaf8";
-  jcg.font = "700 62px sans-serif";
-  jcg.textAlign = "center";
-  jcg.textBaseline = "middle";
-  jcg.fillText("JAPAN", 256, 56);
-  jcg.font = "600 44px sans-serif";
-  jcg.fillText("COSMETICS", 256, 114);
-  const cosmeticsDecalTex = trackTex(jcCanvas);
-  const cosmeticsDecalMat = new THREE.MeshStandardMaterial({
-    map: cosmeticsDecalTex,
-    transparent: true,
-    alphaTest: 0.08,
-    roughness: 0.25,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(cosmeticsDecalMat);
-
   return {
     acpMat,
     acpWingMat,
@@ -1145,17 +795,12 @@ function createCentralParkExteriorMats(maxAniso) {
     segafredoRedMat,
     badgeRedMat,
     ribbonWinMat,
-    southBannerMat,
     eastBillboardMat,
+    towerLogos,
+    updateLedScreen: () => ledScreen.update(),
     crownSignMat,
-    ceoSignMat,
-    smartCenterMat,
-    wingEmblemMat,
     segafredoFasciaMat,
-    segafredoOvalMat,
     segafredoMenuMat,
-    smartDecalMat,
-    cosmeticsDecalMat,
     dispose() {
       disposables.forEach((d) => d.dispose?.());
     },
@@ -1245,17 +890,13 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   wingBlock.receiveShadow = true;
   shellSideGroup.add(wingBlock);
 
-  if (floorNum === 15) {
-    const ceoSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.0), cpMats.ceoSignMat);
-    ceoSign.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.55, wingZ);
-    ceoSign.rotation.y = Math.PI * 0.5;
-    shellSideGroup.add(ceoSign);
-  }
-  if (floorNum === 6) {
-    const wingBadge = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.0), cpMats.wingEmblemMat);
-    wingBadge.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.5, wingZ);
-    wingBadge.rotation.y = Math.PI * 0.5;
-    shellSideGroup.add(wingBadge);
+  // Компанийн лого: 17–13 давхарт тус бүр нэг (new-year-user хотын tower-ийн +x нуруу шиг)
+  const towerLogo = cpMats.towerLogos.forFloor(floorNum);
+  if (towerLogo) {
+    const logoMesh = new THREE.Mesh(new THREE.PlaneGeometry(towerLogo.width, towerLogo.height), towerLogo.material);
+    logoMesh.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.5, wingZ);
+    logoMesh.rotation.y = Math.PI * 0.5;
+    shellSideGroup.add(logoMesh);
   }
 
   // ── FLOOR 1: Ground Retail Storefront (Main Lobby Entrance + Smart Store + SW Segafredo Café) ──
@@ -1293,12 +934,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     const lobCanopyTrim = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.12, 0.12), cpMats.darkMetalMat);
     lobCanopyTrim.position.set(lobX, 3.04, 1.48);
     southWrap.add(lobCanopyTrim);
-    const jcDecal = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.66), cpMats.cosmeticsDecalMat);
-    jcDecal.position.set(-7.6, 2.95, 0.02);
-    southWrap.add(jcDecal);
-    const smDecal = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.36), cpMats.smartDecalMat);
-    smDecal.position.set(7.2, 2.75, 0.02);
-    southWrap.add(smDecal);
 
     // 2. SW Glass Step-In Return (x = -8.59, z = 3.09..5.47)
     const stepGlass = new THREE.Mesh(new THREE.PlaneGeometry(swStepLen, wallH - 0.04), cpMats.glassLobbyMat);
@@ -1321,9 +956,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     const sfSign = new THREE.Mesh(new THREE.PlaneGeometry(sfW - 0.14, 0.90), cpMats.segafredoFasciaMat);
     sfSign.position.set(0, 3.34, 0.63);
     swWingWrap.add(sfSign);
-    const sfOval = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.12), cpMats.segafredoOvalMat);
-    sfOval.position.set(0, 3.68, 0.70);
-    swWingWrap.add(sfOval);
     const sfCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 1.12), cpMats.segafredoRedMat);
     sfCanopy.position.set(0, 2.52, 0.58);
     sfCanopy.rotation.x = 0.26;
@@ -1452,14 +1084,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     neStairAcp.position.set(A.neX + (isFloor2 ? 0.06 : 0.0), wallH * 0.5 - SLAB_THICKNESS * 0.5, neStairMidZ);
     shellSideGroup.add(neStairAcp);
 
-    // "SMART [S] CENTER" logo on Floor 2 East ACP spandrel directly beneath the LED billboard
-    if (isFloor2) {
-      const scSign = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 2.75), cpMats.smartCenterMat);
-      scSign.position.set(xOut + 0.06, wallH * 0.45, eastGlassMidZ);
-      scSign.rotation.y = Math.PI * 0.5;
-      shellSideGroup.add(scSign);
-    }
-
     // 6. West (-X) ACP podium face (z = -14.80..+0.52)
     const wAcp = isFloor2
       ? new THREE.Mesh(new THREE.PlaneGeometry(westLen + 0.12, FLOOR_HEIGHT), cpMats.acpMat)
@@ -1497,15 +1121,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
 
     // Mounted ONCE on Floor 4 so Floor 2 cutaway stays 100% clean
     if (floorNum === 4) {
-      const banW = 9.4;
-      const banH = FLOOR_HEIGHT * 2.9 - 0.2;
-      const banFrame = new THREE.Mesh(new THREE.BoxGeometry(banW + 0.18, banH + 0.18, 0.1), cpMats.silverTrimMat);
-      banFrame.position.set(6.4, wallH * 0.5 - 0.15, 0.10);
-      southWrap.add(banFrame);
-      const banFace = new THREE.Mesh(new THREE.PlaneGeometry(banW, banH), cpMats.southBannerMat);
-      banFace.position.set(6.4, wallH * 0.5 - 0.15, 0.16);
-      southWrap.add(banFace);
-
       // East (+X) centered glowing landscape LED digital billboard (aligned cleanly to East curtain wall span)
       const bbW = 15.6;
       const bbH = FLOOR_HEIGHT * 2.25;
@@ -2764,6 +2379,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) * 0.001));
     lastTimeMs = nowMs;
     const t = (nowMs - elapsedStart) * 0.001;
+    cpMats.updateLedScreen();
 
     // 1. Animate explode separation & floor positions
     explodeCurr = THREE.MathUtils.damp(explodeCurr, explodeAmount, 5.2, dt);
