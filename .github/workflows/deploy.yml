@@ -1,0 +1,57 @@
+# main руу push хийгдэх бүрт virtual office-ийг Lightsail instance руу deploy хийнэ.
+# Шаардлагатай repo secrets:
+#   DEPLOY_HOST     — серверийн IP (47.131.51.210)
+#   DEPLOY_SSH_KEY  — зөвхөн deploy-д зориулсан SSH private key
+# Сервер дээр ~/virtual/deploy дотор .env (SITE_HOST, CREATOR_HMAC_SECRET, GEMINI_API_KEY) байх ёстой.
+
+name: Deploy virtual office
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # GitHub дээрээс гараар "Run workflow" дарж redeploy хийх боломж
+
+# Хоёр deploy зэрэг явбал нэг нь нөгөөгөө дарж бичихээс сэргийлнэ
+concurrency:
+  group: deploy-virtual
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HEALTH_URL: https://47-131-51-210.sslip.io/api/health
+    steps:
+      - uses: actions/checkout@v4
+
+      # Build серверийн оронд энд хийгдэнэ: эвдэрвэл сервер огт хөндөгдөхгүй
+      - name: Build image
+        run: docker build -t virtual-app:latest .
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Upload image and restart
+        run: |
+          SSH="ssh -i ~/.ssh/deploy_key ubuntu@${{ secrets.DEPLOY_HOST }}"
+          # Compose болон Caddy тохиргоо repo-той ижил байна (.env-д хүрэхгүй)
+          scp -i ~/.ssh/deploy_key deploy/docker-compose.yml deploy/Caddyfile \
+            "ubuntu@${{ secrets.DEPLOY_HOST }}:virtual/deploy/"
+          # Буцаах (rollback) боломжтой байлгахын тулд одоогийн image-ийг хадгална
+          $SSH 'docker tag virtual-app:latest virtual-app:previous 2>/dev/null || true'
+          docker save virtual-app:latest | gzip | $SSH 'gunzip | docker load'
+          $SSH 'cd ~/virtual/deploy && docker compose up -d && docker image prune -f'
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "$HEALTH_URL"; then echo; echo "Deploy OK"; exit 0; fi
+            sleep 5
+          done
+          echo "Health check failed"
+          exit 1
