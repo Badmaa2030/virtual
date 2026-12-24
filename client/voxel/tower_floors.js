@@ -194,7 +194,7 @@ export const FLOOR_SPECS = Object.freeze([
   },
   {
     floor: 2,
-    name: "TechPack",
+    name: "TechPack Group",
     short: "TechPack",
     tagline: "Нээлттэй оффис, улбар шар хурлын өрөө, хүлээн авах, гал тогоо, дартс",
     floorStyle: "oak",
@@ -371,8 +371,8 @@ export const FLOOR_SPECS = Object.freeze([
   },
   {
     floor: 13,
-    name: "TechPack · Software",
-    short: "Software",
+    name: "EM Consulting · Techpack Power Intel",
+    short: "EM · TPI",
     tagline: "Software багийн ширээнүүд, ширээний хөл бөмбөг, зогсож ажиллах ширээ",
     floorStyle: "oak",
     accent: "#2f56c7",
@@ -388,8 +388,8 @@ export const FLOOR_SPECS = Object.freeze([
   },
   {
     floor: 14,
-    name: "TechPack",
-    short: "TechPack",
+    name: "MCS Technologies",
+    short: "MCS",
     tagline: "Цайны өрөө, неон амралтын булан, багийн ширээнүүд, хурлын том өрөө",
     floorStyle: "deck",
     accent: "#ff5ea8",

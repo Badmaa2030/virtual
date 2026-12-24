@@ -23,6 +23,36 @@ const portalName =
 const withPortalName = (app) =>
   portalName ? { ...app, name: portalName } : app;
 
+// Back to the MCS portal. The portal opens us in a new tab, so its address comes from the
+// referrer (only the origin, by the browser's default referrer policy); kept for reloads.
+const BACK_URL_KEY = "virtual-back-url";
+function resolveBackUrl() {
+  try {
+    const ref = document.referrer ? new URL(document.referrer) : null;
+    if (ref && /^https?:$/.test(ref.protocol) && ref.origin !== location.origin) {
+      sessionStorage.setItem(BACK_URL_KEY, `${ref.origin}/`);
+    }
+    return sessionStorage.getItem(BACK_URL_KEY);
+  } catch {
+    return null; // storage blocked (private mode): no back button
+  }
+}
+
+const backUrl = resolveBackUrl();
+const backLink = document.getElementById("back-link");
+if (backLink && backUrl) {
+  backLink.href = backUrl;
+  backLink.hidden = false;
+  backLink.addEventListener("click", (event) => {
+    // Opened as a new tab: close it so the portal tab underneath comes back.
+    // Browsers may refuse to close; then just go to the portal in this tab.
+    if (history.length > 1) return;
+    event.preventDefault();
+    window.close();
+    window.setTimeout(() => location.assign(backUrl), 300);
+  });
+}
+
 const camOrbitBtn = document.getElementById("cam-orbit-btn");
 const camWalkBtn = document.getElementById("cam-walk-btn");
 const recenterBtn = document.getElementById("recenter-btn");
@@ -302,29 +332,27 @@ moodButtons.forEach((btn) => {
   });
 });
 
-// Walking is first-person, so the player can't see their own emote: a toast confirms it
-const EMOTE_TOASTS = {
-  wave: "Даллалаа",
-  cheer: "Баярлалаа",
-  jump: "Үсэрлээ",
-};
+/** Others see the emote on our avatar; we see it in the first-person view moving with the body */
+function playEmote(kind) {
+  engine.playLocalEmote(kind);
+  mpClient?.sendEmote?.(kind);
+}
+
 emoteBar?.querySelectorAll(".emote-btn[data-emote]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    const kind = btn.dataset.emote;
-    if (mpClient?.sendEmote?.(kind)) showToast(EMOTE_TOASTS[kind] || "", 1200);
+    playEmote(btn.dataset.emote);
     btn.blur(); // Space/Enter must keep moving the player, not press the button again
   });
 });
 
 // Auto mode: the character wanders the floor and greets people now and then, without controls
 const autoWalkBtn = document.getElementById("auto-walk-btn");
-const AUTO_EMOTES = ["wave", "cheer", "jump"];
+const AUTO_EMOTES = ["wave", "cheer", "jump", "dance"];
 let autoEmoteTimer = null;
 
 function scheduleAutoEmote() {
   autoEmoteTimer = window.setTimeout(() => {
-    const kind = AUTO_EMOTES[Math.floor(Math.random() * AUTO_EMOTES.length)];
-    mpClient?.sendEmote?.(kind);
+    playEmote(AUTO_EMOTES[Math.floor(Math.random() * AUTO_EMOTES.length)]);
     scheduleAutoEmote();
   }, 10000 + Math.random() * 8000);
 }

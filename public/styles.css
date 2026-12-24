@@ -66,6 +66,25 @@ body {
   gap: 2px;
 }
 
+.back-link {
+  pointer-events: auto;
+  align-self: flex-start;
+  margin-bottom: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pill);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back-link[hidden] {
+  display: none;
+}
+
 .tower-title {
   font-size: 1.05rem;
   font-weight: 700;
