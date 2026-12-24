@@ -1627,6 +1627,18 @@ export class RemotePlayerManager {
     }
   }
 
+  /** Who is online and where they stand (for the "who's here" list) */
+  listPeers() {
+    return Array.from(this.peers.values(), (peer) => ({
+      id: peer.id,
+      name: peer.name,
+      room: peer.room,
+      x: peer.tx,
+      z: peer.tz,
+      yaw: peer.tyaw,
+    }));
+  }
+
   getPeerCount() {
     return this.peers.size;
   }

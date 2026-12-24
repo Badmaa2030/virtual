@@ -684,8 +684,8 @@ function createCentralParkExteriorMats(maxAniso) {
   });
   disposables.push(darkMetalMat, silverTrimMat, segafredoRedMat, badgeRedMat, ribbonWinMat);
 
-  // 6. East Floors 3–5 LED billboard: new-year-user хотын tower-ийн дэлгэцтэй ижил контент
-  const ledScreen = createLedScreen();
+  // 6. East Floors 3–5 billboard: new-year-user хотын tower-ийн дэлгэцтэй ижил контент (гөлгөр үсгээр)
+  const ledScreen = createLedScreen(maxAniso);
   disposables.push(ledScreen);
   const eastBillboardMat = ledScreen.material;
 
@@ -890,11 +890,11 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   wingBlock.receiveShadow = true;
   shellSideGroup.add(wingBlock);
 
-  // Компанийн лого: 17–13 давхарт тус бүр нэг (new-year-user хотын tower-ийн +x нуруу шиг)
+  // Компанийн лого: 17–13 давхарт тус бүр нэг, өргөн цагаан шатны хана (+x) дээр
   const towerLogo = cpMats.towerLogos.forFloor(floorNum);
   if (towerLogo) {
     const logoMesh = new THREE.Mesh(new THREE.PlaneGeometry(towerLogo.width, towerLogo.height), towerLogo.material);
-    logoMesh.position.set(wingX + wingW * 0.5 + 0.04, wallH * 0.5, wingZ);
+    logoMesh.position.set(A.neX + 0.12, wallH * 0.5, neStairMidZ);
     logoMesh.rotation.y = Math.PI * 0.5;
     shellSideGroup.add(logoMesh);
   }
@@ -1272,7 +1272,7 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     }
   }
 
-  // Top roof parapet cap, mechanical penthouse & raised rear-east wing strictly on Floor 17
+  // Top roof parapet cap & mechanical penthouse strictly on Floor 17
   if (floorNum === FLOOR_COUNT) {
     const roofSlab = new THREE.Mesh(makeAngledPrismGeo(0.38, 0.21), cpMats.darkMetalMat);
     roofSlab.position.set(0, wallH + 0.19, 0);
@@ -1292,15 +1292,6 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
     const mechTrim = new THREE.Mesh(new THREE.BoxGeometry(11.9, 0.22, 8.5), cpMats.darkMetalMat);
     mechTrim.position.set(1.2, wallH + 2.55, -6.4);
     roofCapGroup.add(mechTrim);
-
-    // Raise rear-east ACP core wing +2.2m above the glass tower crown
-    const wingCap = new THREE.Mesh(new THREE.BoxGeometry(wingW, 2.35, wingD), cpMats.acpWingMat);
-    wingCap.position.set(wingX, wallH + 1.05, wingZ);
-    wingCap.castShadow = true;
-    roofCapGroup.add(wingCap);
-    const wingLip = new THREE.Mesh(new THREE.BoxGeometry(wingW + 0.16, 0.18, wingD + 0.16), cpMats.darkMetalMat);
-    wingLip.position.set(wingX, wallH + 2.28, wingZ);
-    roofCapGroup.add(wingLip);
   } else if (floorNum === 1 || floorNum === 2 || floorNum === 13 || floorNum === 14) {
     // Clean exact 8-vertex ceiling cap strictly on open custom floors
     const ceil = new THREE.Mesh(makeAngledPrismGeo(0.05, -0.15), mats.whitePlaster);
@@ -1934,6 +1925,13 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   const WORLD_ORIGIN = { x: 0, y: 0, z: 0 };
   const floorRoom = (floorNum) => `floor_${floorNum}`;
+  /** "floor_13" → 13; null when the player is not walking on a floor */
+  const roomFloor = (room) => {
+    const match = /^floor_(\d+)$/.exec(room || "");
+    return match ? Number(match[1]) : null;
+  };
+  // How far in front of a player "go to" puts you, so you face them rather than stand inside them
+  const MEET_DISTANCE = 1.6;
 
   // Other players are drawn only on the floor(s) on screen, never through floors or ceilings
   function viewedFloorRooms() {
@@ -2744,6 +2742,34 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       localAvatar.setAppearance?.(localAppearance);
     },
     getLocalAppearance: () => localAppearance,
+    /** Online players with the floor they walk on (null = looking from outside) */
+    getOnlinePlayers() {
+      return remotePlayers.listPeers().map((peer) => ({
+        id: peer.id,
+        name: peer.name,
+        floor: roomFloor(peer.room),
+      }));
+    },
+    /** Walk to stand in front of a player, facing them. Returns false if they are not on a floor. */
+    goToPlayer(id) {
+      const peer = remotePlayers.listPeers().find((p) => p.id === id);
+      const floorNum = roomFloor(peer?.room);
+      if (!peer || !floorNum || !isVisitableFloor(floorNum)) return false;
+      enterWalkMode(floorNum);
+      // Start from the player's own spot so collisions slide us out of walls, never through them
+      walk.x = peer.x;
+      walk.z = peer.z;
+      const [x, z] = resolveWalkCollisions(
+        floorNum,
+        peer.x - Math.sin(peer.yaw) * MEET_DISTANCE,
+        peer.z - Math.cos(peer.yaw) * MEET_DISTANCE,
+      );
+      walk.x = x;
+      walk.z = z;
+      walk.yaw = Math.atan2(-(peer.x - x), -(peer.z - z));
+      walk.pitch = 0.02;
+      return true;
+    },
     getLocalMultiplayerPose() {
       return {
         x: walk.x,

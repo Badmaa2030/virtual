@@ -1826,7 +1826,8 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   });
 
   // ── E. ANGLED SILVER & NAVY DIRECTORY MONOLITH + CONTINUOUS SMART STORE GLASS PAVILION (MONTBLANC DESIGN) ──
-  // Iconic slanted-top standing Central Park Office Center Directory Totem (17F -> 9F) along carpet runner beside curved glass
+  // Iconic slanted-top standing Central Park Office Center Directory Totem along carpet runner beside curved glass;
+  // lists only the floors a visitor can walk into
   const dirMonolithTex = makeSignTexture(256, 448, (g, w, h) => {
     // Brushed silver body + deep navy angled tenant inset matching reference photo
     g.fillStyle = "#b7bcc2"; g.fillRect(0, 0, w, h);
@@ -1836,28 +1837,25 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     g.fillText("CENTRAL PARK", w * 0.5, 42);
     g.font = "500 11px sans-serif"; g.fillStyle = "#eef2f7";
     g.fillText("OFFICE CENTER", w * 0.5, 62);
+    // One tenant per line; a floor shared by two companies lists both, stacked around the floor number
     const floors = [
-      ["17", "CEO Restaurant"],
-      ["16", "CEO Coffee Lounge"],
-      ["15", "Bishrelt International LLC"],
-      ["14", "TechPack Group"],
-      ["13", "TechPack Group · SLR"],
-      ["12", "MCS Academy"],
-      ["11", "Mazars LLC"],
-      ["10", "Khan Gallery"],
-      ["9", "Sandvik Mongolia LLC"],
+      ["14", ["MCS Technologies"]],
+      ["13", ["EM Consulting", "Techpack Power Intel"]],
+      ["2", ["TechPack Group"]],
     ];
-    floors.forEach(([num, name], idx) => {
-      const y = 136 + idx * 32;
-      const hi = num === "14" || num === "13";
-      g.fillStyle = hi ? "#93e8ff" : "#edf2f8";
-      g.font = hi ? "700 11px sans-serif" : "500 10px sans-serif";
+    floors.forEach(([num, names], idx) => {
+      const y = 180 + idx * 80;
+      const lineH = 19;
+      g.fillStyle = "#93e8ff";
+      g.font = "700 14px sans-serif";
       g.textAlign = "left";
-      g.fillText(name, 26, y);
+      names.forEach((name, line) => {
+        g.fillText(name, 26, y + (line - (names.length - 1) / 2) * lineH);
+      });
       g.fillStyle = "#ffffff";
-      g.font = "800 21px sans-serif";
+      g.font = "800 32px sans-serif";
       g.textAlign = "right";
-      g.fillText(num, w - 24, y + 3);
+      g.fillText(num, w - 24, y + 5);
     });
   });
   // Angled standing directory monolith positioned beside curved Montblanc glass corner facing South/East toward carpet
@@ -2096,7 +2094,8 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   return {
     footprintPoly: basePoly,
     bounds: { w: 30.7, d: 29.63 },
-    spawn: { x: 2.6, z: 6.4, yaw: Math.PI },
+    // yaw 0 faces -Z: into the lobby, back to the south entrance doors
+    spawn: { x: 2.6, z: 6.4, yaw: 0 },
     elevatorPos: { x: liftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
@@ -4477,7 +4476,8 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   return {
     footprintPoly: basePoly.map(([x, z]) => txF2(x, z)),
     bounds: { w: 30.7, d: 29.63 },
-    spawn: { x: f2LiftMidX, z: A.elevDoorZ + 1.55, yaw: 0 },
+    // yaw π faces +Z: into the office, back to the lift doors
+    spawn: { x: f2LiftMidX, z: A.elevDoorZ + 1.55, yaw: Math.PI },
     elevatorPos: { x: f2LiftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
@@ -6376,7 +6376,8 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
   addWallSeg(root, X(32), Z(27), X(434), Z(27), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
 
   // NE Staircase solid East wall (u=434, v=27..123) + step-out glass return (u=434..459, v=123) + East panoramic glass (u=459, v=123..350)
-  addWallSeg(root, X(434), Z(27), X(434), Z(123), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
+  // Inset by half its thickness: centred on the shell line it poked 4 cm through the white exterior as a grey patch
+  addWallSeg(root, X(434) - 0.13, Z(27), X(434) - 0.13, Z(123), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
   addGlassWallSeg(frontGroup, X(434), Z(123), X(459), Z(123), WALL_H, cm.glass, cm.blackSteel);
   addGlassWallSeg(frontGroup, X(459), Z(123), X(459), Z(350), WALL_H, cm.glass, cm.blackSteel);
   addWindowTrim(frontGroup, X(457), Z(128), X(457), Z(348), { radiators: true });
