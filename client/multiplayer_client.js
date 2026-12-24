@@ -31,7 +31,7 @@ const APPEARANCE_KEYS = [
 ];
 
 const VALID_ANIMS = new Set(["idle", "walk", "run", "jump", "ride", "sit", "wave"]);
-const VALID_EMOTES = new Set(["wave", "jump", "cheer", "dance"]);
+const VALID_EMOTES = new Set(["wave", "jump", "cheer"]);
 const RIDE_ID_RE = /^[a-zA-Z0-9_#-]+$/;
 const ROOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;

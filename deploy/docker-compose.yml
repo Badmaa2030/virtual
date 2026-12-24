@@ -2,9 +2,6 @@
 # SITE_HOST and the secrets come from ~/virtual/deploy/.env (never committed).
 services:
   app:
-    # GitHub Actions builds this image and loads it on the server (.github/workflows/deploy.yml);
-    # `docker compose up -d --build` still builds it here for a manual deploy
-    image: virtual-app:latest
     build: ..
     restart: unless-stopped
     environment:

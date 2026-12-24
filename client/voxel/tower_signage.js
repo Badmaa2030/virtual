@@ -1,11 +1,11 @@
 // Central Park Tower-ийн гадна талын лого болон LED дэлгэц — new-year-user вэбийн хотын
-// tower-той ижил харагдана (src/components/city/cityEngine.ts).
+// tower-той ижил харагдана (src/components/city/cityEngine.ts, pixelFont.ts).
 import * as THREE from "three";
 
 // Шоу эхлэх мөч = шинэ оны үдэшлэг (new-year-user/src/components/portal/Countdown.tsx)
 const SHOW_START_MS = Date.parse("2026-12-24T18:00:00+08:00");
 
-/** Дээрээс доош: давхар бүрийн зүүн (+x) талын цагаан шатны хана дээр нэг лого */
+/** Дээрээс доош: давхар бүрийн арын зүүн (+x) ACP далавч дээр нэг лого */
 export const TOWER_LOGOS = [
   { floor: 17, url: "/assets/logos/tower/mcs.png", size: [48, 20] },
   { floor: 16, url: "/assets/logos/tower/techpack.png", size: [48, 13], techpack: true },
@@ -13,9 +13,42 @@ export const TOWER_LOGOS = [
   { floor: 14, url: "/assets/logos/tower/powerintel.svg", size: [28, 18] },
   { floor: 13, url: "/assets/logos/tower/em.svg", size: [28, 16] },
 ];
-/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого 8.8 м шатны ханыг ~8 м, 3.84 м давхрын өндрийг ~3.5 м дүүргэнэ */
-const LOGO_TEXEL = 0.16;
+/** `size`-ийн нэг нэгжийн хэмжээ (метр): MCS лого далавчны 4.6 м өргөнд ~3.8 м болно */
+const LOGO_TEXEL = 0.076;
 const LOGO_RES = 20;
+
+// ── 3x5 пиксел фонт (LED дэлгэц) ──
+const GLYPHS = {
+  "0": "111101101101111", "1": "010110010010111", "2": "111001111100111",
+  "3": "111001111001111", "4": "101101111001001", "5": "111100111001111",
+  "6": "111100111101111", "7": "111001001001001", "8": "111101111101111",
+  "9": "111101111001111", ":": "000010000010000", "!": "010010010000010",
+  "-": "000000111000000", " ": "000000000000000", "·": "000000010000000",
+  A: "010101111101101", C: "011100100100011", D: "110101101101110",
+  E: "111100110100111", F: "111100110100100", H: "101101111101101",
+  K: "101101110101101", L: "100100100100111", N: "110101101101101",
+  P: "110101110100100", R: "110101110101101", T: "111010010010010",
+  Y: "101101010010010",
+  B: "110101110101110", G: "011100101101011", I: "111010010010111",
+  M: "101111111101101", O: "010101101101010", S: "011100010001110",
+  U: "101101101101111", W: "101101101111101",
+};
+
+function pixelTextWidth(text, scale) {
+  return Math.max(0, text.length * 4 - 1) * scale;
+}
+
+function drawPixelText(ctx, text, x, y, scale, color) {
+  ctx.fillStyle = color;
+  let cx = Math.round(x);
+  for (const ch of text.toUpperCase()) {
+    const glyph = GLYPHS[ch] ?? GLYPHS[" "];
+    for (let i = 0; i < 15; i++) {
+      if (glyph[i] === "1") ctx.fillRect(cx + (i % 3) * scale, Math.round(y) + Math.floor(i / 3) * scale, scale, scale);
+    }
+    cx += 4 * scale;
+  }
+}
 
 function makeCanvas(w, h) {
   const canvas = document.createElement("canvas");
@@ -25,29 +58,20 @@ function makeCanvas(w, h) {
 }
 
 /**
- * Том дэлгэц: 4 секунд тутам "MCSTECHNIGHT · S5" ↔ шоу хүртэлх тоолол, шоу эхэлсний дараа "HAPPY 2027".
- * new-year-user-ийн LED-ийн контент, гэхдээ гөлгөр үсгээр (пиксел биш).
+ * LED дэлгэц: 4 секунд тутам "MCSTECHNIGHT · S5 ·" ↔ шоу хүртэлх тоолол, шоу эхэлсний дараа "HAPPY 2027".
  * Canvas-ийн харьцаа нь дэлгэцийн (15.6 x 9.45 м) харьцаатай ижил.
  */
-export function createLedScreen(maxAniso = 4) {
-  const W = 1024;
-  const H = 620;
+export function createLedScreen() {
+  const W = 96;
+  const H = 58;
   const { canvas, ctx } = makeCanvas(W, H);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAniso;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   const material = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
   let lastSecond = -1;
-
-  /** Centred, softly glowing line of text */
-  function drawLine(text, y, size, color, weight = 800) {
-    ctx.font = `${weight} ${size}px "Helvetica Neue", Arial, sans-serif`;
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = size * 0.35;
-    ctx.fillText(text, W / 2, y);
-    ctx.shadowBlur = 0;
-  }
 
   function draw() {
     const gradient = ctx.createLinearGradient(0, 0, W, 0);
@@ -55,21 +79,21 @@ export function createLedScreen(maxAniso = 4) {
     gradient.addColorStop(1, "#0d1a3d");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(0,0,0,.16)";
+    for (let y = 1; y < H; y += 2) ctx.fillRect(0, y, W, 1);
 
     const secondsLeft = Math.max(0, Math.ceil((SHOW_START_MS - Date.now()) / 1000));
     if (secondsLeft > 0 && Math.floor(Date.now() / 4000) % 2 === 0) {
-      drawLine("MCSTECHNIGHT", H * 0.4, 112, "#fff1d6");
-      drawLine("· S5 ·", H * 0.66, 96, "#e8b54a", 700);
+      drawPixelText(ctx, "MCSTECHNIGHT", (W - pixelTextWidth("MCSTECHNIGHT", 2)) / 2, 12, 2, "#fff1d6");
+      drawPixelText(ctx, "· S5 ·", (W - pixelTextWidth("· S5 ·", 3)) / 2, 30, 3, "#e8b54a");
     } else {
       const head = secondsLeft > 0 ? "SHOW IN" : "HAPPY 2027";
-      drawLine(head, H * 0.3, 96, "#fff1d6", 700);
+      drawPixelText(ctx, head, (W - pixelTextWidth(head, 2)) / 2, 10, 2, "#fff1d6");
       const pad = (v) => String(v).padStart(2, "0");
       const text = secondsLeft === 0
         ? "2027!"
         : `${pad(Math.floor(secondsLeft / 86400))}:${pad(Math.floor(secondsLeft / 3600) % 24)}:${pad(Math.floor(secondsLeft / 60) % 60)}:${pad(secondsLeft % 60)}`;
-      drawLine(text, H * 0.62, 150, "#e8b54a");
+      drawPixelText(ctx, text, (W - pixelTextWidth(text, 2)) / 2, 34, 2, "#e8b54a");
     }
     tex.needsUpdate = true;
   }

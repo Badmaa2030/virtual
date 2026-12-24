@@ -311,7 +311,7 @@ export type MultiplayerMode = "walk" | "aerial";
 
 export type MultiplayerAnim = "idle" | "walk" | "run" | "jump" | "ride" | "sit" | "wave";
 
-export type MultiplayerEmoteKind = "wave" | "jump" | "cheer" | "dance";
+export type MultiplayerEmoteKind = "wave" | "jump" | "cheer";
 
 export interface MultiplayerAppearance {
   skin: string;

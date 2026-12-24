@@ -1124,7 +1124,6 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
     anim = "idle",
     jumpY = 0,
     waveTimer = 0,
-    danceTimer = 0,
     isFirstPerson,
   } = {}) {
     const safeDt = Math.max(0.0005, Math.min(0.1, Number(dt) || 0.016));
@@ -1144,7 +1143,6 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
     const isSeated = anim === "sit" || anim === "ride";
     const isJumping = !isSeated && (anim === "jump" || jumpY > 0.03);
     const isWaving = waveTimer > 0 || anim === "wave";
-    const isDancing = danceTimer > 0;
     const effSpeed = isSeated
       ? 0
       : Math.max(0, Number(speed) || (anim === "run" ? 8.2 : anim === "walk" ? 4.6 : 0));
@@ -1164,7 +1162,6 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
     let goalRArmRx = 0;
     let goalRArmRy = 0;
     let goalRArmRz = -0.04;
-    let bodySwayX = 0;
 
     if (isSeated) {
       // Legs bent forward (-1.35 rad swings -Y limb toward +Z), hips lowered neatly onto seat
@@ -1206,19 +1203,6 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
       goalRArmRz = -0.06;
       goalTorsoRx = isSprinting ? 0.09 : 0.03 * moveFactor;
       goalBodyLift = fpMode ? 0 : Math.abs(Math.cos(gaitPhase)) * 0.055 * Math.min(1, moveFactor);
-    } else if (isDancing) {
-      // Disco: arms pump up in turn, hips bounce and sway, knees step to the beat
-      const beat = t * 7.5;
-      const pump = Math.sin(beat);
-      goalBodyLift = fpMode ? 0 : Math.abs(Math.sin(beat)) * 0.07;
-      bodySwayX = fpMode ? 0 : Math.sin(beat * 0.5) * 0.05 * (s / 0.145);
-      goalLLegRx = Math.max(0, pump) * -0.45;
-      goalRLegRx = Math.max(0, -pump) * -0.45;
-      goalLArmRx = -1.6 - pump * 0.9;
-      goalRArmRx = -1.6 + pump * 0.9;
-      goalLArmRz = 0.35 + pump * 0.2;
-      goalRArmRz = -0.35 + pump * 0.2;
-      goalTorsoRx = Math.sin(beat * 0.5) * 0.08;
     } else {
       // Gentle idle breathing
       const breathe = Math.sin(t * 2.1);
@@ -1266,7 +1250,7 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
     if (fpMode) {
       bodyPivot.position.set(0, -0.05 + smoothBodyLift, -0.22);
     } else {
-      bodyPivot.position.set(bodySwayX, smoothBodyLift, 0);
+      bodyPivot.position.set(0, smoothBodyLift, 0);
     }
   }
 
@@ -1298,9 +1282,6 @@ export function buildCharacterAvatarRig(appearance, options = {}) {
     dispose,
   };
 }
-
-/** How long one "dance" emote lasts, for remote avatars and the local first-person view alike */
-export const DANCE_SECONDS = 5;
 
 // ---------------- Multiplayer Remote Avatar Manager ----------------
 
@@ -1519,7 +1500,6 @@ export class RemotePlayerManager {
         waveTimer: 0,
         emoteJumpY: 0,
         emoteJumpVy: 0,
-        danceTimer: 0,
         needsSnap: true,
         phaseOffset: (this.peers.size * 1.618) % (Math.PI * 2),
       };
@@ -1616,9 +1596,7 @@ export class RemotePlayerManager {
     const peer = this.peers.get(id);
     if (!peer) return;
 
-    if (kind === "dance") {
-      peer.danceTimer = DANCE_SECONDS;
-    } else if (kind === "wave") {
+    if (kind === "wave") {
       peer.waveTimer = 2.2;
     } else if (kind === "jump") {
       peer.emoteJumpVy = 5.4;
@@ -1647,19 +1625,6 @@ export class RemotePlayerManager {
     for (const id of Array.from(this.peers.keys())) {
       this.removePeer(id);
     }
-  }
-
-  /** Who is online and where they stand (for the "who's here" list) */
-  listPeers() {
-    return Array.from(this.peers.values(), (peer) => ({
-      id: peer.id,
-      name: peer.name,
-      room: peer.room,
-      anim: peer.anim,
-      x: peer.tx,
-      z: peer.tz,
-      yaw: peer.tyaw,
-    }));
   }
 
   getPeerCount() {
@@ -1700,7 +1665,6 @@ export class RemotePlayerManager {
     for (const peer of this.peers.values()) {
       peer.packetAge = Math.min(2.0, peer.packetAge + safeDt);
       peer.waveTimer = Math.max(0, peer.waveTimer - safeDt);
-      peer.danceTimer = Math.max(0, peer.danceTimer - safeDt);
 
       if (peer.emoteJumpY > 0 || peer.emoteJumpVy > 0) {
         peer.emoteJumpY += peer.emoteJumpVy * safeDt;
@@ -1823,7 +1787,6 @@ export class RemotePlayerManager {
         anim: effAnim,
         jumpY: Math.max(0, peer.emoteJumpY),
         waveTimer: peer.waveTimer,
-        danceTimer: peer.danceTimer,
         isFirstPerson: false,
       });
     }

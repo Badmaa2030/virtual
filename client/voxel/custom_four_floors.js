@@ -506,18 +506,6 @@ function addSofa(parent, x, z, w, d, color, backDir = "N") {
   return g;
 }
 
-/**
- * Marks where someone sits on a chair: at the seat's centre and height, facing the chair's front
- * (every chair here has its backrest toward local -Z, so a sitter faces +Z). The tower engine
- * collects these markers per floor for the "Суух" prompt.
- */
-function markSeat(chair, seatTop) {
-  const marker = new THREE.Object3D();
-  marker.position.set(0, seatTop, 0.03);
-  marker.userData.isSeat = true;
-  chair.add(marker);
-}
-
 function addOfficeChair(parent, x, z, color = "#252930", rotY = 0) {
   const g = new THREE.Group();
   g.position.set(x, 0.02, z);
@@ -532,7 +520,6 @@ function addOfficeChair(parent, x, z, color = "#252930", rotY = 0) {
   g.add(foot);
   addBox(g, 0, 0.42, 0, 0.44, 0.07, 0.44, seatM);
   addBox(g, 0, 0.49, -0.19, 0.4, 0.48, 0.06, seatM);
-  markSeat(g, 0.46);
   parent.add(g);
   return g;
 }
@@ -1839,8 +1826,7 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   });
 
   // ── E. ANGLED SILVER & NAVY DIRECTORY MONOLITH + CONTINUOUS SMART STORE GLASS PAVILION (MONTBLANC DESIGN) ──
-  // Iconic slanted-top standing Central Park Office Center Directory Totem along carpet runner beside curved glass;
-  // lists only the floors a visitor can walk into
+  // Iconic slanted-top standing Central Park Office Center Directory Totem (17F -> 9F) along carpet runner beside curved glass
   const dirMonolithTex = makeSignTexture(256, 448, (g, w, h) => {
     // Brushed silver body + deep navy angled tenant inset matching reference photo
     g.fillStyle = "#b7bcc2"; g.fillRect(0, 0, w, h);
@@ -1850,25 +1836,28 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
     g.fillText("CENTRAL PARK", w * 0.5, 42);
     g.font = "500 11px sans-serif"; g.fillStyle = "#eef2f7";
     g.fillText("OFFICE CENTER", w * 0.5, 62);
-    // One tenant per line; a floor shared by two companies lists both, stacked around the floor number
     const floors = [
-      ["14", ["MCS Technologies"]],
-      ["13", ["EM Consulting", "Techpack Power Intel"]],
-      ["2", ["TechPack Group"]],
+      ["17", "CEO Restaurant"],
+      ["16", "CEO Coffee Lounge"],
+      ["15", "Bishrelt International LLC"],
+      ["14", "TechPack Group"],
+      ["13", "TechPack Group · SLR"],
+      ["12", "MCS Academy"],
+      ["11", "Mazars LLC"],
+      ["10", "Khan Gallery"],
+      ["9", "Sandvik Mongolia LLC"],
     ];
-    floors.forEach(([num, names], idx) => {
-      const y = 180 + idx * 80;
-      const lineH = 19;
-      g.fillStyle = "#93e8ff";
-      g.font = "700 14px sans-serif";
+    floors.forEach(([num, name], idx) => {
+      const y = 136 + idx * 32;
+      const hi = num === "14" || num === "13";
+      g.fillStyle = hi ? "#93e8ff" : "#edf2f8";
+      g.font = hi ? "700 11px sans-serif" : "500 10px sans-serif";
       g.textAlign = "left";
-      names.forEach((name, line) => {
-        g.fillText(name, 26, y + (line - (names.length - 1) / 2) * lineH);
-      });
+      g.fillText(name, 26, y);
       g.fillStyle = "#ffffff";
-      g.font = "800 32px sans-serif";
+      g.font = "800 21px sans-serif";
       g.textAlign = "right";
-      g.fillText(num, w - 24, y + 5);
+      g.fillText(num, w - 24, y + 3);
     });
   });
   // Angled standing directory monolith positioned beside curved Montblanc glass corner facing South/East toward carpet
@@ -2107,8 +2096,7 @@ function buildFloor1Lobby(worldRoot, cm, animHandles, colliders, interactives) {
   return {
     footprintPoly: basePoly,
     bounds: { w: 30.7, d: 29.63 },
-    // yaw 0 faces -Z: into the lobby, back to the south entrance doors
-    spawn: { x: 2.6, z: 6.4, yaw: 0 },
+    spawn: { x: 2.6, z: 6.4, yaw: Math.PI },
     elevatorPos: { x: liftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
@@ -3425,7 +3413,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     back.rotation.x = -0.18;
     back.castShadow = true;
     g.add(back);
-    markSeat(g, 0.47);
     parent.add(g);
   };
 
@@ -3455,7 +3442,6 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     const back = addBox(g, 0, 0.48, -0.21, 0.42, 0.52, 0.045, meshMat);
     back.rotation.x = -0.08;
     addBox(g, 0, 1.02, -0.23, 0.26, 0.12, 0.045, meshMat, { cast: false });
-    markSeat(g, 0.47);
     parent.add(g);
   };
 
@@ -4491,8 +4477,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
   return {
     footprintPoly: basePoly.map(([x, z]) => txF2(x, z)),
     bounds: { w: 30.7, d: 29.63 },
-    // yaw π faces +Z: into the office, back to the lift doors
-    spawn: { x: f2LiftMidX, z: A.elevDoorZ + 1.55, yaw: Math.PI },
+    spawn: { x: f2LiftMidX, z: A.elevDoorZ + 1.55, yaw: 0 },
     elevatorPos: { x: f2LiftMidX, z: A.elevDoorZ + 1.2 },
     frontFacadeGroup: frontGroup,
     roofCapGroup,
@@ -4739,7 +4724,6 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     const back = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.34, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), backMat);
     back.position.set(0, 0.64, 0.02);
     g.add(back);
-    markSeat(g, 0.47);
     parent.add(g);
     return g;
   };
@@ -6372,31 +6356,43 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
   }
 
   // ── 1. Exact CAD Perimeter Walls & Panoramic Curtain Glass ───────────────────
-  // Angled South (+Z) panoramic curtain glass (u=459,v=350 -> u=126,v=248) + short West step-out glass (u=126,v=248 -> u=126,v=222)
-  addGlassWallSeg(frontGroup, X(459), Z(350), X(126), Z(248), WALL_H, cm.glass, cm.blackSteel);
-  addWindowTrim(frontGroup, X(459), Z(350), X(126), Z(248), { radiators: true });
-  addWallSeg(root, X(459), Z(350), X(126), Z(248), 0.24, 0.16, f14Mat.whiteMat);
-  addGlassWallSeg(frontGroup, X(126), Z(248), X(126), Z(222), WALL_H, cm.glass, cm.blackSteel);
-  addWindowTrim(frontGroup, X(126), Z(248), X(126), Z(222), { radiators: true });
+  // All interior perimeter walls, curbs, trim & glass are recessed cleanly inside
+  // buildUniformOuterShell() planes so Floor 14's exterior facade matches Floors 7–17 identically.
+  const sDx = X(126) - X(459);
+  const sDz = Z(248) - Z(350);
+  const sLen = Math.hypot(sDx, sDz) || 1;
+  const sInX = -sDz / sLen; // inward unit normal (NNE)
+  const sInZ = sDx / sLen;
+  const swDx = X(32) - X(126);
+  const swDz = Z(194) - Z(222);
+  const swLen = Math.hypot(swDx, swDz) || 1;
+  const swInX = -swDz / swLen; // inward unit normal (NNE)
+  const swInZ = swDx / swLen;
 
-  // Angled SW solid exterior wall along Room 10 built-in cabinetry bay & Room 11 (u=126,v=222 -> u=32,v=194)
-  addWallSeg(root, X(126), Z(222), X(32), Z(194), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
+  // Angled South (+Z) panoramic curtain glass (recessed 0.18m inside fGlass at -0.10) + short West step-out glass (recessed inside stepGlass)
+  addGlassWallSeg(frontGroup, X(459) + sInX * 0.18, Z(350) + sInZ * 0.18, X(126) + sInX * 0.18, Z(248) + sInZ * 0.18, WALL_H, cm.glass, cm.blackSteel);
+  addWindowTrim(frontGroup, X(459) + sInX * 0.14, Z(350) + sInZ * 0.14, X(126) + sInX * 0.14, Z(248) + sInZ * 0.14, { radiators: true });
+  addWallSeg(root, X(459) + sInX * 0.18, Z(350) + sInZ * 0.18, X(126) + sInX * 0.18, Z(248) + sInZ * 0.18, 0.24, 0.12, f14Mat.whiteMat);
+  addGlassWallSeg(frontGroup, X(126) + 0.18, Z(248), X(126) + 0.18, Z(222), WALL_H, cm.glass, cm.blackSteel);
+  addWindowTrim(frontGroup, X(126) + 0.14, Z(248), X(126) + 0.14, Z(222), { radiators: true });
 
-  // West exterior wall (u=32): solid behind Room 11 & Room 12, window opening at Tea Room (v=98..60), solid at NW corner
-  addWallSeg(root, X(32), Z(194), X(32), Z(98), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
-  addGlassWallSeg(root, X(32), Z(98), X(32), Z(56), WALL_H, cm.glass, cm.blackSteel);
-  addWindowTrim(root, X(34), Z(98), X(34), Z(56), { radiators: false });
-  addWallSeg(root, X(32), Z(56), X(32), Z(27), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
+  // Angled SW solid exterior wall along Room 10 built-in cabinetry bay & Room 11 (recessed 0.21m inside swSolid/swGlass)
+  addWallSeg(root, X(126) + swInX * 0.21, Z(222) + swInZ * 0.21, X(32) + swInX * 0.21, Z(194) + swInZ * 0.21, WALL_H, 0.14, f14Mat.greigeWall, { colliders });
 
-  // North back core wall (v=27, u=32..434) with recessed architectural window openings matching CAD plan
-  addWallSeg(root, X(32), Z(27), X(434), Z(27), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
+  // West exterior wall (u=32): solid flanks recessed inside wNWCore/wSWCore/wRibbon, window bay recessed inside wGlass
+  addWallSeg(root, X(32) + 0.16, Z(194), X(32) + 0.16, Z(98), WALL_H, 0.16, f14Mat.greigeWall, { colliders });
+  addGlassWallSeg(root, X(32) + 0.17, Z(98), X(32) + 0.17, Z(56), WALL_H, cm.glass, cm.blackSteel);
+  addWindowTrim(root, X(34) + 0.08, Z(98), X(34) + 0.08, Z(56), { radiators: false });
+  addWallSeg(root, X(32) + 0.16, Z(56), X(32) + 0.16, Z(27), WALL_H, 0.16, f14Mat.greigeWall, { colliders });
 
-  // NE Staircase solid East wall (u=434, v=27..123) + step-out glass return (u=434..459, v=123) + East panoramic glass (u=459, v=123..350)
-  // Inset by half its thickness: centred on the shell line it poked 4 cm through the white exterior as a grey patch
-  addWallSeg(root, X(434) - 0.13, Z(27), X(434) - 0.13, Z(123), WALL_H, 0.26, f14Mat.greigeWall, { colliders });
-  addGlassWallSeg(frontGroup, X(434), Z(123), X(459), Z(123), WALL_H, cm.glass, cm.blackSteel);
-  addGlassWallSeg(frontGroup, X(459), Z(123), X(459), Z(350), WALL_H, cm.glass, cm.blackSteel);
-  addWindowTrim(frontGroup, X(457), Z(128), X(457), Z(348), { radiators: true });
+  // North back core wall (v=27, u=32..434) recessed cleanly inside nCore & all 3 North ribbon windows
+  addWallSeg(root, X(32) + 0.16, Z(27) + 0.16, X(434) - 0.14, Z(27) + 0.16, WALL_H, 0.16, f14Mat.greigeWall, { colliders });
+
+  // NE Staircase solid East wall (recessed inside neStairCore) + step-out glass return (inside neRetGlass) + East panoramic glass (inside eGlass)
+  addWallSeg(root, X(434) - 0.14, Z(27) + 0.16, X(434) - 0.14, Z(123), WALL_H, 0.16, f14Mat.greigeWall, { colliders });
+  addGlassWallSeg(frontGroup, X(434), Z(123) + 0.18, X(459) - 0.18, Z(123) + 0.18, WALL_H, cm.glass, cm.blackSteel);
+  addGlassWallSeg(frontGroup, X(459) - 0.18, Z(123) + 0.18, X(459) - 0.18, Z(350), WALL_H, cm.glass, cm.blackSteel);
+  addWindowTrim(frontGroup, X(457) - 0.06, Z(128), X(457) - 0.06, Z(348), { radiators: true });
 
   // ── 2. Room 9 — Kitchen / Tea Room (Photorealistic Match to 8 Reference Photos, u: 34..126, v: 28..126) ─
   // Fluted champagne-bronze South wall (u=74..126, v=126)
@@ -6444,19 +6440,19 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
     // Flush recessed square access panel outline on East face of NW terracotta pilaster (Photo 7!)
     addBox(root, X(44.1), 1.38, Z(44), 0.012, 0.34, 0.26, new THREE.MeshStandardMaterial({ color: "#581b15", roughness: 0.8 }), { cast: false });
     addBox(root, X(44.16), 1.40, Z(44), 0.012, 0.30, 0.22, kTerracottaMat, { cast: false });
-    // South-West terracotta wall return flanking the LG refrigerator (u=33.4, v=96..108, Photo 2 & 3!)
-    addBox(root, X(34.2), 0.02, Z(102), 0.18, kWallH - 0.02, Z(108) - Z(96), kTerracottaMat);
-    // Terracotta window jambs, header soffit & lower wall apron under West panoramic window (v=56..96, Photos 2, 3, 7!)
-    addBox(root, X(34.0), 0.02, Z(76), 0.20, 0.76, Z(96) - Z(56), kTerracottaMat);
-    addBox(root, X(34.0), kWallH - 0.24, Z(76), 0.22, 0.24, Z(96) - Z(56), kTerracottaMat);
+    // South-West terracotta wall return flanking the LG refrigerator (kept inside West exterior glass plane)
+    addBox(root, X(35.0), 0.02, Z(102), 0.14, kWallH - 0.02, Z(108) - Z(96), kTerracottaMat);
+    // Terracotta window jambs, header soffit & lower wall apron under West panoramic window (kept inside wGlass at -15.25)
+    addBox(root, X(35.2), 0.02, Z(76), 0.16, 0.76, Z(96) - Z(56), kTerracottaMat);
+    addBox(root, X(35.2), kWallH - 0.24, Z(76), 0.18, 0.24, Z(96) - Z(56), kTerracottaMat);
     // Crisp white marble window sill + dark bronze-charcoal 2x2 mullions + casement handle + white radiator under sill (Photo 3!)
-    addBox(root, X(34.6), 0.76, Z(76), 0.26, 0.036, Z(96) - Z(56), f14Mat.whiteMat);
-    addBox(root, X(33.4), 1.48, Z(76), 0.08, 0.065, Z(96) - Z(56), f14Mat.darkCharcoal, { cast: false });
-    addBox(root, X(33.4), 0.78, Z(76), 0.08, kWallH - 1.02, 0.07, f14Mat.darkCharcoal, { cast: false });
+    addBox(root, X(35.6), 0.76, Z(76), 0.22, 0.036, Z(96) - Z(56), f14Mat.whiteMat);
+    addBox(root, X(34.8), 1.48, Z(76), 0.06, 0.065, Z(96) - Z(56), f14Mat.darkCharcoal, { cast: false });
+    addBox(root, X(34.8), 0.78, Z(76), 0.06, kWallH - 1.02, 0.07, f14Mat.darkCharcoal, { cast: false });
     // Casement lever handle on lower North window sash (Photo 3!)
-    addBox(root, X(34.0), 1.44, Z(68), 0.04, 0.024, 0.13, f14Mat.stainless, { cast: false });
+    addBox(root, X(35.2), 1.44, Z(68), 0.04, 0.024, 0.13, f14Mat.stainless, { cast: false });
     // Roller blind top valance box & hanging beaded pull-chain on South window jamb (Photos 2 & 3!)
-    addBox(root, X(34.8), kWallH - 0.28, Z(76), 0.07, 0.08, Z(95.5) - Z(56.5), f14Mat.greigeWall, { cast: false });
+    addBox(root, X(35.8), kWallH - 0.28, Z(76), 0.07, 0.08, Z(95.5) - Z(56.5), f14Mat.greigeWall, { cast: false });
     const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.92, 6), f14Mat.stainless);
     chain.position.set(X(35.0), 1.98, Z(95.2));
     root.add(chain);
@@ -8857,7 +8853,6 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
         seatPad.rotation.x = -0.08;
         cG.add(seatPad);
 
-        markSeat(cG, 0.45);
         root.add(cG);
         colliders.push({ x: cxB, z: czB, hw: 0.38, hd: 0.38 });
       };
@@ -9786,11 +9781,11 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
       if (addCollider) pushSegColliders(x0, z0, x1, z1);
     };
 
-    // 1. NORTH FEATURE WALL: Narrow glazed NW corner return (372.5,136)->(366,136) + SOLID DARK ESPRESSO-WALNUT WALL (372.5,136)->(458.5,136)
+    // 1. NORTH FEATURE WALL: Narrow glazed NW corner return (372.5,136)->(366,136) + SOLID DARK ESPRESSO-WALNUT WALL (stopped cleanly inside eGlass)
     addBlindedGlassSeg(X(372.5), Z(136), X(366), Z(136), true);
-    addWallSeg(root, X(372.5), Z(136), X(458.5), Z(136), brWallH, 0.16, brWalnutMat, { colliders });
+    addWallSeg(root, X(372.5), Z(136), X(456.8), Z(136), brWallH, 0.16, brWalnutMat, { colliders });
     // Sleek dark walnut floor baseboard trim along South face of North feature wall
-    addBox(root, X(415.5), 0.02, Z(137.1), X(458.5) - X(372.5), 0.08, 0.025, f14Mat.darkCharcoal, { cast: false });
+    addBox(root, X(414.65), 0.02, Z(137.1), X(456.8) - X(372.5), 0.08, 0.025, f14Mat.darkCharcoal, { cast: false });
 
     // 2. MONUMENTAL 3D GEOMETRIC ARCHITECTURAL RELIEF MURAL on North Espresso-Walnut Wall (facing +Z into Boardroom, Images 1 & 4!)
     {
@@ -9906,9 +9901,9 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
       doorFrameG.add(leafPivot);
       root.add(doorFrameG);
     }
-    // Fixed Mid Angled Glass (384,190)->(422,202) & East Horizontal Glass (422,202)->(459,202)
+    // Fixed Mid Angled Glass (384,190)->(422,202) & East Horizontal Glass (422,202)->(456.8,202) kept inside eGlass
     addSouthFramedGlass(X(384), Z(190), X(422), Z(202), 3, true);
-    addSouthFramedGlass(X(422), Z(202), X(459), Z(202), 3, true);
+    addSouthFramedGlass(X(422), Z(202), X(456.8), Z(202), 3, true);
 
     // 5. MATTE-BLACK RACETRACK-OVAL BOARDROOM TABLE ON 2 PERFORATED DRUM PEDESTALS + 8 PETROL-TEAL CHROME EXEC CHAIRS
     const brX = X(408);
@@ -10033,7 +10028,6 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
         // Slim dark leather arm pad
         addBox(cg, ax, 0.654, -0.01, 0.044, 0.018, 0.24, brArmPadMat, { cast: false });
       }
-      markSeat(cg, 0.48);
       parent.add(cg);
     };
 
@@ -10136,8 +10130,8 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
       root.add(tvG);
       colliders.push({ x: tvX, z: tvZ, hw: 0.32, hd: 1.18 });
 
-      // Partially lowered matte off-white roller blinds across upper East panoramic windows (Images 1, 2, 4!)
-      const eastBlindX = X(457.6);
+      // Partially lowered matte off-white roller blinds across upper East panoramic windows (kept cleanly inside eGlass)
+      const eastBlindX = X(456.4);
       const eastBays = [[139, 158], [159, 179], [180, 199]];
       for (const [v0, v1] of eastBays) {
         const bw = Z(v1) - Z(v0);
