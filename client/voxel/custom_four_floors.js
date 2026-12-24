@@ -506,6 +506,18 @@ function addSofa(parent, x, z, w, d, color, backDir = "N") {
   return g;
 }
 
+/**
+ * Marks where someone sits on a chair: at the seat's centre and height, facing the chair's front
+ * (every chair here has its backrest toward local -Z, so a sitter faces +Z). The tower engine
+ * collects these markers per floor for the "Суух" prompt.
+ */
+function markSeat(chair, seatTop) {
+  const marker = new THREE.Object3D();
+  marker.position.set(0, seatTop, 0.03);
+  marker.userData.isSeat = true;
+  chair.add(marker);
+}
+
 function addOfficeChair(parent, x, z, color = "#252930", rotY = 0) {
   const g = new THREE.Group();
   g.position.set(x, 0.02, z);
@@ -520,6 +532,7 @@ function addOfficeChair(parent, x, z, color = "#252930", rotY = 0) {
   g.add(foot);
   addBox(g, 0, 0.42, 0, 0.44, 0.07, 0.44, seatM);
   addBox(g, 0, 0.49, -0.19, 0.4, 0.48, 0.06, seatM);
+  markSeat(g, 0.46);
   parent.add(g);
   return g;
 }
@@ -3412,6 +3425,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     back.rotation.x = -0.18;
     back.castShadow = true;
     g.add(back);
+    markSeat(g, 0.47);
     parent.add(g);
   };
 
@@ -3441,6 +3455,7 @@ function buildFloor2TechPack(worldRoot, cm, animHandles, colliders, interactives
     const back = addBox(g, 0, 0.48, -0.21, 0.42, 0.52, 0.045, meshMat);
     back.rotation.x = -0.08;
     addBox(g, 0, 1.02, -0.23, 0.26, 0.12, 0.045, meshMat, { cast: false });
+    markSeat(g, 0.47);
     parent.add(g);
   };
 
@@ -4724,6 +4739,7 @@ function buildFloor13Software(root, cm, animHandles, colliders, interactives) {
     const back = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.34, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7), backMat);
     back.position.set(0, 0.64, 0.02);
     g.add(back);
+    markSeat(g, 0.47);
     parent.add(g);
     return g;
   };
@@ -8841,6 +8857,7 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
         seatPad.rotation.x = -0.08;
         cG.add(seatPad);
 
+        markSeat(cG, 0.45);
         root.add(cG);
         colliders.push({ x: cxB, z: czB, hw: 0.38, hd: 0.38 });
       };
@@ -10016,6 +10033,7 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
         // Slim dark leather arm pad
         addBox(cg, ax, 0.654, -0.01, 0.044, 0.018, 0.24, brArmPadMat, { cast: false });
       }
+      markSeat(cg, 0.48);
       parent.add(cg);
     };
 

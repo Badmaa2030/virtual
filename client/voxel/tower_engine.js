@@ -1306,6 +1306,28 @@ function buildUniformOuterShell(floorNum, mats, cpMats, root, shellFrontGroup, s
   root.add(roofCapGroup);
 }
 
+/** Seats marked by custom_four_floors (markSeat): floor-relative position and the way a sitter faces */
+function collectSeats(root) {
+  root.updateMatrixWorld(true);
+  const seats = [];
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const forward = new THREE.Vector3();
+  root.traverse((obj) => {
+    if (!obj.userData.isSeat) return;
+    obj.getWorldPosition(pos);
+    obj.getWorldQuaternion(quat);
+    forward.set(0, 0, 1).applyQuaternion(quat);
+    seats.push({
+      x: pos.x - root.position.x,
+      z: pos.z - root.position.z,
+      // Engine yaw: 0 looks toward -Z, so facing `forward` means yaw = atan2(-fx, -fz)
+      yaw: Math.atan2(-forward.x, -forward.z),
+    });
+  });
+  return seats;
+}
+
 // ─── Procedural Floor Builder (Central Park Exterior + Custom Interiors 1, 2, 13, 14) ───
 function buildSingleFloor(floorNum, mats, cpMats, animHandles, allInteractives) {
   const spec = getFloorSpec(floorNum);
@@ -1339,6 +1361,7 @@ function buildSingleFloor(floorNum, mats, cpMats, animHandles, allInteractives) 
       footprintPoly: custom.footprintPoly,
       customSpawn: custom.spawn,
       elevatorPos: custom.elevatorPos,
+      seats: collectSeats(root),
       isCustom: true,
       baseY,
       root,
@@ -1645,8 +1668,13 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     joyFwd: 0,
     bobPhase: 0,
     moving: false,
+    seat: null, // the chair we sit on, or null while standing
     activePrompt: null,
   };
+  const SEAT_REACH = 1.2; // how close a chair must be for the "Суух" prompt
+  const SEATED_EYE_HEIGHT = 1.15;
+  const SEAT_TAKEN_RADIUS = 0.35; // someone sitting this close to a seat's centre has it
+  const STAND_UP_DISTANCE = 0.7; // standing up steps this far forward off the chair
   // Auto mode: the player wanders the floor by themselves; any manual input takes over while held
   const autoWalk = {
     on: false,
@@ -1657,6 +1685,8 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     progressSec: 0, // time since the last progress check
     progressX: 0,
     progressZ: 0,
+    sitSec: 0, // auto mode: how long to stay seated
+    sitCooldownSec: 0, // auto mode: wait before taking another seat
   };
   const AUTO_WALK_FWD = 0.55;
   // Our own emotes: the first-person view moves with the body (jump lifts the eyes, dance sways them)
@@ -1841,6 +1871,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         walk.floor = clean;
         walk.y = getFloorElevation(clean);
         const sp = floors[clean - 1]?.customSpawn || getFloorSpec(clean).spawn;
+        walk.seat = null;
         walk.x = sp.x;
         walk.z = sp.z;
         walk.yaw = sp.yaw;
@@ -1865,6 +1896,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     const targetF = isVisitableFloor(candidate) ? candidate : 1;
     activeFloor = targetF;
     camMode = "walk";
+    walk.seat = null;
     walk.floor = targetF;
     const sp = floors[targetF - 1]?.customSpawn || getFloorSpec(targetF).spawn;
     walk.x = sp.x;
@@ -2112,8 +2144,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
 
   // Portrait phones are narrow: widen the walk camera so about 60° is visible side to side
   function walkFov(aspect) {
-    const MAX_FOV = 90;
-    const wantedHorizontal = THREE.MathUtils.degToRad(60);
+    // Portrait phones get a wider view (more of the room on a narrow screen); desktop stays at 60°
+    const portrait = aspect < 1;
+    const MAX_FOV = portrait ? 108 : 90;
+    const wantedHorizontal = THREE.MathUtils.degToRad(portrait ? 72 : 60);
     const vertical = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(wantedHorizontal / 2) / aspect));
     return Math.max(ORBIT_FOV, Math.min(MAX_FOV, vertical));
   }
@@ -2166,8 +2200,51 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     return [x, z];
   }
 
+  /** Nearest chair on this floor within `maxDist` that nobody else is sitting on */
+  function findFreeSeat(maxDist) {
+    const seats = floors[walk.floor - 1]?.seats ?? [];
+    const sitters = remotePlayers
+      .listPeers()
+      .filter((peer) => peer.anim === "sit" && peer.room === floorRoom(walk.floor));
+    let best = null;
+    let bestDist = maxDist;
+    for (const seat of seats) {
+      const dist = Math.hypot(seat.x - walk.x, seat.z - walk.z);
+      if (dist >= bestDist) continue;
+      if (sitters.some((peer) => Math.hypot(peer.x - seat.x, peer.z - seat.z) < SEAT_TAKEN_RADIUS)) continue;
+      best = seat;
+      bestDist = dist;
+    }
+    return best;
+  }
+
+  function sitOn(seat) {
+    walk.seat = seat;
+    walk.x = seat.x;
+    walk.z = seat.z;
+    walk.yaw = seat.yaw;
+    walk.pitch = 0.02;
+    walk.moving = false;
+  }
+
+  function standUp() {
+    const seat = walk.seat;
+    if (!seat) return;
+    walk.seat = null;
+    // Step forward off the chair; collisions keep us out of the desk in front of it
+    const [x, z] = resolveWalkCollisions(
+      walk.floor,
+      seat.x - Math.sin(seat.yaw) * STAND_UP_DISTANCE,
+      seat.z - Math.cos(seat.yaw) * STAND_UP_DISTANCE,
+    );
+    walk.x = x;
+    walk.z = z;
+    autoWalk.sitCooldownSec = 20 + Math.random() * 20;
+  }
+
   function checkNearbyInteraction() {
     if (camMode !== "walk" || ridingElevator) return null;
+    if (walk.seat) return { kind: "stand", keyHint: "E", label: "Босох" };
 
     // 1. Check Elevator Door prompt (cycles strictly through VISITABLE_FLOORS: 1 -> 2 -> 13 -> 14 -> 1)
     const curFl = floors[walk.floor - 1];
@@ -2185,6 +2262,9 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       };
     }
 
+    const seat = findFreeSeat(SEAT_REACH);
+    if (seat) return { kind: "sit", keyHint: "E", label: "Суух", seat };
+
     return null;
   }
 
@@ -2194,6 +2274,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     if (p.kind === "elevator") {
       setActiveFloor(p.destFloor, { fromElevator: true });
       callbacks.onToast?.(`Лифтээр ${p.destFloor}-р давхар руу явж байна · ${getFloorSpec(p.destFloor).name}`);
+    } else if (p.kind === "sit") {
+      sitOn(p.seat);
+    } else if (p.kind === "stand") {
+      standUp();
     } else if (p.kind === "stair") {
       setActiveFloor(p.destFloor);
       playSound("page");
@@ -2486,6 +2570,17 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       autoWalk.progressZ = walk.z;
     }
 
+    // Now and then take a free chair we pass by
+    autoWalk.sitCooldownSec -= dt;
+    if (autoWalk.sitCooldownSec <= 0 && autoWalk.escapeSec <= 0) {
+      const seat = findFreeSeat(1.5);
+      if (seat) {
+        sitOn(seat);
+        autoWalk.sitSec = 10 + Math.random() * 10;
+        return 0;
+      }
+    }
+
     autoWalk.turnInSec -= dt;
     if (autoWalk.turnInSec <= 0 && autoWalk.escapeSec <= 0) {
       autoWalk.targetYaw = pickAutoHeading();
@@ -2552,6 +2647,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         playSound("bell");
         const destFl = floors[rideDestFloor - 1];
         if (destFl?.customSpawn) {
+          walk.seat = null;
           walk.x = destFl.customSpawn.x;
           walk.z = destFl.customSpawn.z;
           walk.yaw = destFl.customSpawn.yaw;
@@ -2616,7 +2712,15 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         if (keys.has("a") || keys.has("arrowleft")) right -= 1;
 
         const manual = Math.hypot(fwd, right) > 0.01;
-        if (autoWalk.on && !manual) fwd = stepAutoWalk(dt);
+        if (walk.seat) {
+          // Seated: moving stands us up; auto mode gets up by itself after a while
+          if (manual) standUp();
+          else if (autoWalk.on && (autoWalk.sitSec -= dt) <= 0) standUp();
+          fwd = 0;
+          right = 0;
+        } else if (autoWalk.on && !manual) {
+          fwd = stepAutoWalk(dt);
+        }
 
         const len = Math.hypot(fwd, right);
         walk.moving = len > 0.01;
@@ -2661,7 +2765,8 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       const danceRoll = localEmote.danceTimer > 0 ? Math.sin(danceBeat * 0.5) * 0.07 * danceWeight : 0;
 
       const bob = Math.sin(walk.bobPhase) * 0.032;
-      camera.position.set(walk.x, walk.y + EYE_HEIGHT + bob + localEmote.jumpY + danceBob, walk.z);
+      const eyeHeight = walk.seat ? SEATED_EYE_HEIGHT : EYE_HEIGHT;
+      camera.position.set(walk.x, walk.y + eyeHeight + bob + localEmote.jumpY + danceBob, walk.z);
       camera.rotation.order = "YXZ";
       camera.rotation.set(walk.pitch, walk.yaw, danceRoll);
 
@@ -2672,6 +2777,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         yaw: walk.yaw,
         pitch: walk.pitch,
         speed: walk.moving ? (keys.has("shift") ? 7.6 : 5.1) : 0,
+        anim: walk.seat ? "sit" : "idle",
         jumpY: localEmote.jumpY,
         waveTimer: localEmote.waveTimer,
         danceTimer: localEmote.danceTimer,
@@ -2769,6 +2875,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       autoWalk.turnInSec = 0;
       autoWalk.pauseSec = 0;
       autoWalk.escapeSec = 0;
+      autoWalk.sitSec = 10 + Math.random() * 10; // already seated: stay a little before wandering off
       autoWalk.progressSec = 0;
       autoWalk.progressX = walk.x;
       autoWalk.progressZ = walk.z;
@@ -2817,6 +2924,7 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         z: walk.z,
         yaw: walk.yaw,
         mode: camMode === "walk" ? "walk" : "orbit",
+        anim: camMode === "walk" && walk.seat ? "sit" : "idle",
         // Only a walking player stands on a floor; browsing from outside puts them nowhere
         room: camMode === "walk" ? floorRoom(walk.floor) : null,
       };

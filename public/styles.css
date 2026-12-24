@@ -1202,6 +1202,13 @@ button.online-list-item:focus-visible {
     display: none;
   }
 
+  /* Walking on a phone: the active floor button already names the floor, and the back link
+     would otherwise push the title down onto the minimap */
+  body.is-walking .tower-title,
+  body.is-walking .tower-subtitle {
+    display: none;
+  }
+
   .floor-buttons-list {
     justify-content: space-between;
   }
