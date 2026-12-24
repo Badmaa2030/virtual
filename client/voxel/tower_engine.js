@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
+  DANCE_SECONDS,
   RemotePlayerManager,
   buildCharacterAvatarRig,
   loadSavedAppearance,
@@ -1658,6 +1659,13 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     progressZ: 0,
   };
   const AUTO_WALK_FWD = 0.55;
+  // Our own emotes: the first-person view moves with the body (jump lifts the eyes, dance sways them)
+  const localEmote = {
+    waveTimer: 0,
+    danceTimer: 0,
+    jumpY: 0,
+    jumpVy: 0,
+  };
   const keys = new Set();
 
   // Pointer drag state
@@ -2635,18 +2643,38 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
         camera.updateProjectionMatrix();
       }
 
-      const bob = Math.sin(walk.bobPhase) * 0.032;
-      camera.position.set(walk.x, walk.y + EYE_HEIGHT + bob, walk.z);
-      camera.rotation.order = "YXZ";
-      camera.rotation.set(walk.pitch, walk.yaw, 0);
+      // Same jump physics as remote avatars (character_system), so what others see matches our view
+      localEmote.waveTimer = Math.max(0, localEmote.waveTimer - dt);
+      localEmote.danceTimer = Math.max(0, localEmote.danceTimer - dt);
+      if (localEmote.jumpY > 0 || localEmote.jumpVy > 0) {
+        localEmote.jumpY += localEmote.jumpVy * dt;
+        localEmote.jumpVy -= 15.5 * dt;
+        if (localEmote.jumpY <= 0) {
+          localEmote.jumpY = 0;
+          localEmote.jumpVy = 0;
+        }
+      }
+      // Dance: eyes bounce on the beat and the head rolls side to side, fading in and out
+      const danceWeight = Math.min(1, localEmote.danceTimer * 2, (DANCE_SECONDS - localEmote.danceTimer) * 2);
+      const danceBeat = t * 7.5;
+      const danceBob = localEmote.danceTimer > 0 ? Math.abs(Math.sin(danceBeat)) * 0.07 * danceWeight : 0;
+      const danceRoll = localEmote.danceTimer > 0 ? Math.sin(danceBeat * 0.5) * 0.07 * danceWeight : 0;
 
-      localAvatar.root.position.set(walk.x, walk.y, walk.z);
+      const bob = Math.sin(walk.bobPhase) * 0.032;
+      camera.position.set(walk.x, walk.y + EYE_HEIGHT + bob + localEmote.jumpY + danceBob, walk.z);
+      camera.rotation.order = "YXZ";
+      camera.rotation.set(walk.pitch, walk.yaw, danceRoll);
+
+      localAvatar.root.position.set(walk.x, walk.y + localEmote.jumpY, walk.z);
       localAvatar.applyPose?.({
         dt,
         t,
         yaw: walk.yaw,
         pitch: walk.pitch,
         speed: walk.moving ? (keys.has("shift") ? 7.6 : 5.1) : 0,
+        jumpY: localEmote.jumpY,
+        waveTimer: localEmote.waveTimer,
+        danceTimer: localEmote.danceTimer,
         isFirstPerson: true,
       });
 
@@ -2723,6 +2751,18 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     getLightingMood: () => currentMood,
     resetCamera,
     triggerActiveInteraction,
+    /** Play one of our own emotes in the first-person view (others get it via multiplayer) */
+    playLocalEmote(kind) {
+      if (kind === "dance") {
+        localEmote.danceTimer = DANCE_SECONDS;
+      } else if (kind === "wave") {
+        localEmote.waveTimer = 2.2;
+      } else if (kind === "jump" || kind === "cheer") {
+        localEmote.jumpVy = kind === "jump" ? 5.4 : 5.0;
+        localEmote.jumpY = Math.max(localEmote.jumpY, 0.02);
+        if (kind === "cheer") localEmote.waveTimer = 2.4;
+      }
+    },
     setAutoWalk(on) {
       autoWalk.on = Boolean(on);
       autoWalk.targetYaw = walk.yaw;

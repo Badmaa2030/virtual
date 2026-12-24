@@ -40,7 +40,7 @@ const MP_VALID_ANIMS = new Set<MultiplayerAnim>([
   "sit",
   "wave",
 ]);
-const MP_VALID_EMOTES = new Set<MultiplayerEmoteKind>(["wave", "jump", "cheer"]);
+const MP_VALID_EMOTES = new Set<MultiplayerEmoteKind>(["wave", "jump", "cheer", "dance"]);
 const MP_RIDE_ID_RE = /^[a-zA-Z0-9_#-]+$/;
 const MP_ROOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const MP_STYLE_TOKEN_RE = /^[a-zA-Z0-9_-]{1,24}$/;
