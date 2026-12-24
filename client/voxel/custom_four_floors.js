@@ -11056,13 +11056,21 @@ function buildFloor14Executive(worldRoot, cm, animHandles, colliders, interactiv
     [311, 274],
   ];
   const r4ColGreyMat = new THREE.MeshStandardMaterial({ color: "#797874", roughness: 0.72 });
+  // Гадна хананд наалдсан баганууд гадна фасадаас цухуйхгүйн тулд дотогш шахна (бусад давхар шиг энгийн гадаргуу)
+  const colHalf = 0.35;
+  const colInset = 0.04;
   for (const [cu, cv] of cadGreyColumns) {
     const isBehindR4Col = cu === 311 && cv === 216;
-    addBox(root, X(cu), 0.02, Z(cv), 0.70, WALL_H * 0.94, 0.70, isBehindR4Col ? r4ColGreyMat : f14Mat.greigeWall);
+    let cx = X(cu);
+    let cz = Z(cv);
+    if (cv <= 28) cz = Math.max(cz, Z(27) + colInset + colHalf); // North core wall
+    if (cu <= 36) cx = Math.max(cx, X(32) + colInset + colHalf); // West wall
+    if (cu >= 434 && cv <= 123) cx = Math.min(cx, X(434) - colInset - colHalf); // NE staircase East wall
+    addBox(root, cx, 0.02, cz, 0.70, WALL_H * 0.94, 0.70, isBehindR4Col ? r4ColGreyMat : f14Mat.greigeWall);
     if (isBehindR4Col) {
-      addBox(root, X(cu), 0.02, Z(cv), 0.716, 0.078, 0.716, f14Mat.darkCharcoal, { cast: false });
+      addBox(root, cx, 0.02, cz, 0.716, 0.078, 0.716, f14Mat.darkCharcoal, { cast: false });
     }
-    colliders.push({ x: X(cu), z: Z(cv), hw: 0.38, hd: 0.38 });
+    colliders.push({ x: cx, z: cz, hw: 0.38, hd: 0.38 });
   }
 
   // 16th Column (C16: u=434, v=314) — SE Corner Deep-Maroon Paneled Column
