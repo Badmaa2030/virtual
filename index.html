@@ -179,16 +179,23 @@
         <span>Дүр</span>
       </button>
 
-      <div
+      <button
+        type="button"
         id="online-pill"
         class="online-count-badge"
         title="Одоо онлайн байгаа хүмүүс"
+        aria-haspopup="true"
+        aria-expanded="false"
+        aria-controls="online-list"
         hidden
       >
         <span id="online-count">1</span>
         <span class="online-label">онлайн</span>
-      </div>
+      </button>
     </div>
+
+    <!-- Who is online: tap a name to walk up to that person -->
+    <div id="online-list" class="online-list" aria-label="Онлайн хүмүүс" hidden></div>
 
     <!-- Walk mini map frame: the engine draws the floor plan from above inside it -->
     <div id="minimap" class="minimap" aria-hidden="true" hidden></div>

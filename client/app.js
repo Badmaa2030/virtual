@@ -340,11 +340,48 @@ function setAutoWalk(on) {
 }
 
 autoWalkBtn?.addEventListener("click", () => {
+  autoFromIdle = false; // chosen by hand: stays on until turned off by hand
   const on = !autoWalkOn;
   setAutoWalk(on);
   showToast(on ? "Авто горим асалаа" : "Авто горим унтарлаа", 1400);
   autoWalkBtn.blur(); // Space/Enter must keep moving the player, not press the button again
 });
+
+// Idle visitors: after 30 s without any input, walk in and switch to auto mode so the office feels alive.
+// Any input hands control back.
+const IDLE_TO_AUTO_MS = 30000;
+let idleTimer = null;
+let autoFromIdle = false;
+
+function startIdleAuto() {
+  if (autoWalkOn || document.visibilityState !== "visible") return restartIdleTimer();
+  if (currentMode !== "walk") {
+    if (explodeSlider) explodeSlider.value = "0";
+    engine.setExplodeAmount(0);
+    engine.setMode("walk");
+  }
+  setAutoWalk(true);
+  autoFromIdle = true;
+  showToast("Авто горим асалаа · хөдөлгөхөд унтарна", 2200);
+}
+
+function restartIdleTimer() {
+  window.clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(startIdleAuto, IDLE_TO_AUTO_MS);
+}
+
+function handleUserActivity() {
+  if (autoFromIdle) {
+    autoFromIdle = false;
+    setAutoWalk(false);
+  }
+  restartIdleTimer();
+}
+
+for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+  window.addEventListener(type, handleUserActivity, { passive: true, capture: true });
+}
+restartIdleTimer();
 
 function setDockExpanded(expanded) {
   dockExpanded = expanded;
@@ -524,6 +561,73 @@ function updateOnlinePill(count) {
     onlineCountEl.textContent = String(Math.max(1, Math.trunc(count)));
   onlinePill.hidden = false;
 }
+
+// Who is online: the count opens a list of names; tapping someone on a floor walks you up to them
+const onlineList = document.getElementById("online-list");
+let onlineListTimer = null;
+
+function renderOnlineList() {
+  if (!onlineList) return;
+  const players = engine
+    .getOnlinePlayers()
+    .sort((a, b) => a.name.localeCompare(b.name, "mn"));
+  const rows = [];
+
+  const selfRow = document.createElement("div");
+  selfRow.className = "online-list-item";
+  const selfName = document.createElement("span");
+  selfName.className = "online-list-name";
+  selfName.textContent = `${engine.getLocalAppearance()?.name || "Та"} (та)`;
+  selfRow.append(selfName);
+  rows.push(selfRow);
+
+  for (const player of players) {
+    const row = document.createElement(player.floor ? "button" : "div");
+    row.className = "online-list-item";
+    const name = document.createElement("span");
+    name.className = "online-list-name";
+    name.textContent = player.name || "Зочин";
+    const where = document.createElement("span");
+    where.className = "online-list-where";
+    where.textContent = player.floor ? `${player.floor}-р давхар` : "Гаднаас харж байна";
+    row.append(name, where);
+    if (player.floor) {
+      row.type = "button";
+      row.title = `${player.name || "Зочин"}-ийн өмнө очих`;
+      row.addEventListener("click", () => {
+        if (autoWalkOn) setAutoWalk(false);
+        if (engine.goToPlayer(player.id)) setOnlineListOpen(false);
+        else showToast("Энэ хүн давхраас гарсан байна", 1600);
+      });
+    }
+    rows.push(row);
+  }
+  onlineList.replaceChildren(...rows);
+}
+
+function setOnlineListOpen(open) {
+  if (!onlineList) return;
+  onlineList.hidden = !open;
+  onlinePill?.setAttribute("aria-expanded", open ? "true" : "false");
+  window.clearInterval(onlineListTimer);
+  onlineListTimer = null;
+  if (open) {
+    renderOnlineList();
+    // Floors change as people walk around: keep the list fresh while it is open
+    onlineListTimer = window.setInterval(renderOnlineList, 2000);
+  }
+}
+
+onlinePill?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  setOnlineListOpen(onlineList?.hidden ?? false);
+});
+
+document.addEventListener("click", (event) => {
+  if (onlineList && !onlineList.hidden && !onlineList.contains(event.target)) {
+    setOnlineListOpen(false);
+  }
+});
 
 function startMultiplayer() {
   mpClient = createMultiplayerClient({
