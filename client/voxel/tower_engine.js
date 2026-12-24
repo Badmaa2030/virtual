@@ -1661,6 +1661,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     targetYaw: 0,
     turnInSec: 0, // when to pick a new heading
     pauseSec: 0, // standing still (looking around) before walking on
+    escapeSec: 0, // walking blind out of a tight spot, ignoring the look-ahead
+    progressSec: 0, // time since the last progress check
+    progressX: 0,
+    progressZ: 0,
   };
   const AUTO_WALK_FWD = 0.55;
   const keys = new Set();
@@ -2393,10 +2397,14 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     frameId = window.setTimeout(poll, 5);
   }
 
-  // Auto mode keeps this far from walls, windows and furniture, so it never rubs along the glass
-  const AUTO_WALL_MARGIN = 1.1;
-  const AUTO_FURNITURE_MARGIN = 0.6;
-  const AUTO_LOOK_AHEAD = [1.2, 2.4];
+  // Auto mode keeps this far from walls, windows and furniture, so it never rubs along them
+  const AUTO_WALL_MARGIN = 0.8;
+  const AUTO_FURNITURE_MARGIN = 0.4;
+  const AUTO_LOOK_STEP = 0.4;
+  const AUTO_LOOK_MAX = 4;
+  const AUTO_MIN_FREE = 0.8; // re-plan when the way ahead is shorter than this
+  const AUTO_PROGRESS_WINDOW = 1.5; // seconds
+  const AUTO_MIN_PROGRESS = 0.3; // metres per window, below this counts as stuck
 
   /** Is (x, z) on the current floor with room to spare around it? */
   function isAutoWalkClear(x, z) {
@@ -2418,45 +2426,76 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
     return true;
   }
 
-  /** Is the path ahead along `yaw` free for the next couple of metres? */
-  function isAutoHeadingClear(yaw) {
-    return AUTO_LOOK_AHEAD.every((dist) =>
-      isAutoWalkClear(walk.x - Math.sin(yaw) * dist, walk.z - Math.cos(yaw) * dist),
-    );
+  /** How far (metres, up to AUTO_LOOK_MAX) the player can walk along `yaw` before getting too close to something */
+  function autoFreeDistance(yaw) {
+    for (let dist = AUTO_LOOK_STEP; dist <= AUTO_LOOK_MAX; dist += AUTO_LOOK_STEP) {
+      if (!isAutoWalkClear(walk.x - Math.sin(yaw) * dist, walk.z - Math.cos(yaw) * dist)) {
+        return dist - AUTO_LOOK_STEP;
+      }
+    }
+    return AUTO_LOOK_MAX;
   }
 
-  /** A random free heading; if every direction is blocked, head back toward the floor's spawn point */
+  /** A random open heading; in a tight spot, the most open one; boxed in completely, escape blind */
   function pickAutoHeading() {
-    const clearYaws = [];
+    const headings = [];
     for (let i = 0; i < 16; i++) {
       const yaw = walk.yaw + (i / 16) * Math.PI * 2;
-      if (isAutoHeadingClear(yaw)) clearYaws.push(yaw);
+      headings.push({ yaw, free: autoFreeDistance(yaw) });
     }
-    if (clearYaws.length) return clearYaws[Math.floor(Math.random() * clearYaws.length)];
-    const spawn = floors[walk.floor - 1]?.customSpawn || getFloorSpec(walk.floor).spawn;
-    return Math.atan2(-(spawn.x - walk.x), -(spawn.z - walk.z));
+    const open = headings.filter((h) => h.free >= 2);
+    if (open.length) return open[Math.floor(Math.random() * open.length)].yaw;
+    const best = headings.reduce((a, b) => (b.free > a.free ? b : a));
+    if (best.free >= AUTO_MIN_FREE) return best.yaw;
+    startAutoEscape();
+    return autoWalk.targetYaw;
   }
 
-  /** One auto-mode step: turns toward a free heading and returns the forward input (0 while turning or paused) */
+  /** Walk ~1 s in a random direction ignoring the look-ahead; wall collisions still slide the player */
+  function startAutoEscape() {
+    autoWalk.targetYaw = walk.yaw + Math.PI * (0.5 + Math.random());
+    autoWalk.escapeSec = 1.2;
+  }
+
+  /** One auto-mode step: turns toward an open heading and returns the forward input (0 while turning or paused) */
   function stepAutoWalk(dt) {
     walk.pitch = THREE.MathUtils.damp(walk.pitch, 0.02, 2, dt);
     if (autoWalk.pauseSec > 0) {
       autoWalk.pauseSec -= dt;
       walk.yaw += Math.sin(performance.now() * 0.0012) * 0.4 * dt; // glance around
+      // Standing still on purpose is not being stuck
+      autoWalk.progressSec = 0;
+      autoWalk.progressX = walk.x;
+      autoWalk.progressZ = walk.z;
       return 0;
     }
+
+    // Safety net: whatever the reason, no real progress for a while means break out
+    autoWalk.progressSec += dt;
+    if (autoWalk.progressSec >= AUTO_PROGRESS_WINDOW) {
+      const moved = Math.hypot(walk.x - autoWalk.progressX, walk.z - autoWalk.progressZ);
+      if (moved < AUTO_MIN_PROGRESS && autoWalk.escapeSec <= 0) startAutoEscape();
+      autoWalk.progressSec = 0;
+      autoWalk.progressX = walk.x;
+      autoWalk.progressZ = walk.z;
+    }
+
     autoWalk.turnInSec -= dt;
-    if (autoWalk.turnInSec <= 0) {
+    if (autoWalk.turnInSec <= 0 && autoWalk.escapeSec <= 0) {
       autoWalk.targetYaw = pickAutoHeading();
       autoWalk.turnInSec = 3 + Math.random() * 4;
-      if (Math.random() < 0.35) autoWalk.pauseSec = 1.5 + Math.random() * 2;
+      if (Math.random() < 0.3) autoWalk.pauseSec = 1.5 + Math.random() * 2;
     }
     // Shortest signed angle to the target heading, eased so the view turns smoothly
     const diff = Math.atan2(Math.sin(autoWalk.targetYaw - walk.yaw), Math.cos(autoWalk.targetYaw - walk.yaw));
     walk.yaw += diff * Math.min(1, dt * 2.6);
     // Turn on the spot first; only walk once facing the new way
     if (Math.abs(diff) > 0.3) return 0;
-    if (!isAutoHeadingClear(walk.yaw)) {
+    if (autoWalk.escapeSec > 0) {
+      autoWalk.escapeSec -= dt;
+      return AUTO_WALK_FWD;
+    }
+    if (autoFreeDistance(walk.yaw) < AUTO_MIN_FREE) {
       autoWalk.targetYaw = pickAutoHeading();
       autoWalk.turnInSec = 3 + Math.random() * 4;
       return 0;
@@ -2691,6 +2730,10 @@ export function createTowerWorldEngine(canvas, callbacks = {}, options = {}) {
       autoWalk.targetYaw = walk.yaw;
       autoWalk.turnInSec = 0;
       autoWalk.pauseSec = 0;
+      autoWalk.escapeSec = 0;
+      autoWalk.progressSec = 0;
+      autoWalk.progressX = walk.x;
+      autoWalk.progressZ = walk.z;
     },
     setJoystickInput(r, f) {
       walk.joyRight = Number(r) || 0;
